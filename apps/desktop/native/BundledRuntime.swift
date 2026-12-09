@@ -572,7 +572,8 @@ enum InstalledError: LocalizedError {
                         return ready.config
                     }
                 }
-                try await Task.sleep(nanoseconds: 250_000_000)
+                let pollMs: UInt64 = ContinuousClock.now < started + .seconds(3) ? 20 : 250
+                try await Task.sleep(nanoseconds: pollMs * 1_000_000)
             }
         } catch { try await stop(); throw error }
     }

@@ -499,8 +499,13 @@ export function desktopAccounts(
             send(200, { session: null, revision: null });
             return;
           }
+          const verifyProvider =
+            new URL(request.url, origin).searchParams.get('verifyProvider') !== '0';
           try {
-            const session = await upstream(identity, '/v1/auth/session?verifyProvider=1');
+            const session = await upstream(
+              identity,
+              verifyProvider ? '/v1/auth/session?verifyProvider=1' : '/v1/auth/session',
+            );
             send(200, {
               session,
               revision: previous,

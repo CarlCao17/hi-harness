@@ -33,8 +33,10 @@ func allowedAuthorizationURL(_ url: URL) -> Bool {
         let current = try identity.current()
         if action == "session" {
             guard let current else { return ["session": NSNull(), "revision": NSNull()] }
+            let verifyProvider = (input["input"] as? [String: Any])?["verifyProvider"] as? Bool ?? true
+            let path = verifyProvider ? "/v1/auth/session?verifyProvider=1" : "/v1/auth/session"
             do {
-                let session = try await request("/v1/auth/session?verifyProvider=1", credential: current)
+                let session = try await request(path, credential: current)
                 return ["session": session, "revision": identity.revision, "serviceId": identity.serviceId]
             } catch let error as BridgeError where error.code == "unauthenticated" {
                 try identity.save(nil)
