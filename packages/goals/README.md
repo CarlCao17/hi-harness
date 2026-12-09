@@ -39,7 +39,7 @@ Goal 会话调用 advanceGoal 时，在查询目标和交付消息前返回 forb
 
 触发点在 runtime-service：目标、任务、进展类工具成功后触发（`goals_create` 先补建目录），以及 Goal 会话编译时，老 Goal 因此在下一轮补上工作空间。`goals_advance` 等其他写入路径的变化在下一轮编译时体现。
 
-点子跟进的方案确认可来自后续人工聊天，或方案保存后提出的原生问题回答；后者允许续接原轮。只接受同一会话和 Run、原问题之后且已接纳的非跳过回答；旧问题、方案更新前的回答、自动消息及交付未知不能用于创建。选项是否表达同意仍由 Agent 根据完整上下文判断，不能把普通补充当作确认。
+点子跟进的方案确认可来自后续人工聊天，或方案保存后提出的原生问题回答；后者允许续接原轮。只接受同一会话和 Run、原问题之后且已接纳的非跳过回答；旧问题、方案更新前的回答、自动消息及交付未知不能用于创建。宿主要求后续聊天明确同意执行当前方案，例如「按这个方案执行」或 “proceed with this plan”。原生问题必须在准备方案的同一轮提出，且答复明确同意。
 
 createTaskConfirmationService 将用户答复交回原 Task 的所属会话，wake=now，使用确认 ID 的稳定交付身份。已保存但未交付的答复在启动和 Goal 状态变更时恢复，交付异常通过可选 onPending(context, confirmationId, retry) 接入宿主共享 Scheduler clock 定向重试，不空闲轮询；确认 ID 和既有冻结回执仍是重启恢复依据，retry 闭包不持久化。可选 afterChange 在答复保存后更新原 Task 的时间索引，失败由该索引的定向重试恢复，不要求用户重复答复；活动/空闲会话及未知交付沿现有 Conversations 语义处理。暂停 Goal 保存答复，恢复后再投递；不自动恢复 Goal，也不生成 human Task。相关回归见[task-decision-delivery.integration.test.mjs](../../tests/goals/task-decision-delivery.integration.test.mjs)。
 

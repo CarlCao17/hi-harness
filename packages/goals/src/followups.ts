@@ -15,6 +15,13 @@ type DraftRecord<Source> = Omit<GoalFollowupDraft<Source>, 'revision'> & {
   registerDefaults?: true;
 };
 const collection = 'goal-followups';
+// A new chat turn must explicitly authorize executing the presented plan.
+const planAgreement =
+  /^(?:(?:好(?:的)?|可以|同意|确认)[，, ]*)?(?:就)?(?:按|照)(?:这个|此|你说的|刚才的|该)(?:方案|计划)?(?:开始|先)?(?:跟进|跟|执行)[。.!！]*$/;
+const englishAgreement =
+  /^(?:(?:yes|okay|ok)[, ]+)?(?:please +)?(?:go ahead with|proceed with|approve|execute|follow) +(?:this|the proposed) plan[.!]*$/i;
+const affirmativeAnswer = /^(?:好(?:的)?|可以|同意|确认|是|yes|i agree|approved)[。.!！]*$/i;
+
 const key = (parts: unknown[]) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 const view = <Source>(row: {
   revision: number;
@@ -217,10 +224,14 @@ export function createGoalFollowups<Source>(
         if (
           !reply ||
           reply.runId !== origin.runId ||
+          origin.runId !== row.value.preparedRunId ||
           reply.receipt.status !== 'accepted' ||
           answer.role !== 'user' ||
           answer.origin ||
-          !Object.values(reply.answers).some((value) => value.answers.length > 0) ||
+          !Object.values(reply.answers).some(({ answers }) => answers.length > 0) ||
+          !Object.values(reply.answers).every(({ answers }) =>
+            answers.every((answer) => affirmativeAnswer.test(answer.trim())),
+          ) ||
           row.value.preparedAfterSeq === undefined
         )
           return false;
@@ -237,6 +248,9 @@ export function createGoalFollowups<Source>(
         (!message ||
           message.role !== 'user' ||
           message.origin ||
+          (row.value.state === 'ready' &&
+            !planAgreement.test(message.text.trim()) &&
+            !englishAgreement.test(message.text.trim())) ||
           (row.value.preparedAfterSeq === undefined
             ? !['confirming', 'confirmed'].includes(row.value.state)
             : message.seq <= row.value.preparedAfterSeq) ||

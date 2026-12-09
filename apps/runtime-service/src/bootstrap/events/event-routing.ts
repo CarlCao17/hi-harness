@@ -104,7 +104,7 @@ export async function liveDecisionSnapshot(
       ...ownedGoals.map(({ goal, progress, execution }) => ({
         target: { type: 'goal_session' as const, id: goal.goalSessionId },
         title: goal.title,
-        description: goal.description,
+        description: [goal.description, ...goal.rules.map((rule) => `- ${rule}`)].join('\n'),
         progress: JSON.stringify({
           execution,
           progress: progress.map(({ summary, recordedAt }) => ({ summary, recordedAt })),

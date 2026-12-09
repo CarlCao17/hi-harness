@@ -689,7 +689,16 @@ export class AccountController {
     const token = request.headers.authorization;
     if (!token?.startsWith('Bearer '))
       throw new ApplicationError('unauthenticated', 'Bearer token required');
-    await this.deps.accounts.logout(token.slice(7));
+    const { accounts, onAccountLogout } = this.deps;
+    const bearer = token.slice(7);
+    const account = onAccountLogout
+      ? await accounts.authenticate(bearer).catch((error: unknown) => {
+          if (error instanceof ApplicationError && error.code === 'unauthenticated') return null;
+          throw error;
+        })
+      : null;
+    await accounts.logout(bearer);
+    if (account) await onAccountLogout?.(account);
     return { ok: true };
   }
   @Post('profile')

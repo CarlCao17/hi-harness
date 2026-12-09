@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { isLocalExecutableFile } from '@hh/fs';
 import { homedir } from 'node:os';
 import { harnessKinds } from '../install/harness-tools.js';
@@ -2753,6 +2754,36 @@ async function startWithProvider(
                 tenantId: configuredGuest.tenantId,
                 accountId: await storage.accounts.currentGuestId(configuredGuest.tenantId),
               };
+            },
+            async onAccountLogout(account) {
+              await Promise.all(
+                (await agents.list(account)).map(async ({ agentId }) => {
+                  const context = await agents.resolve(account, agentId);
+                  const { turns } = await conversations.runtimeState(context);
+                  const interrupted = await Promise.all(
+                    turns.map(({ conversationId, turnId }) =>
+                      conversations.cancelTurn(context, conversationId, turnId),
+                    ),
+                  );
+                  const pending = new Set(
+                    interrupted
+                      .filter(({ state }) => state !== 'cancelled')
+                      .map(({ turnId }) => turnId),
+                  );
+                  if (!pending.size) return;
+                  const deadline = Date.now() + 5_000;
+                  for (;;) {
+                    const current = await conversations.runtimeState(context);
+                    if (!current.turns.some(({ turnId }) => pending.has(turnId))) return;
+                    if (Date.now() >= deadline)
+                      throw new ApplicationError(
+                        'unavailable',
+                        'Account execution cancellation is unconfirmed',
+                      );
+                    await delay(25);
+                  }
+                }),
+              );
             },
             accounts: {
               ...accounts,
