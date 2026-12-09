@@ -1505,59 +1505,62 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
       }),
     async restore(context) {
       await loadBindings(context);
-      for (const registration of registrations.values()) {
-        const id = registration.connectionId;
-        if (!permitted(context, id)) continue;
-        const saved = await deps.storage.transaction(context, (tx) =>
-          tx.get<ChannelConnection & { presentation?: ChannelPresentation }>(
-            'connections',
-            localId(context, id),
-          ),
-        );
-        const deployment = deployments.get(registration.plugin.manifest.id);
-        if (
-          saved &&
-          registration.applicationId &&
-          deployment &&
-          !deployment.registration &&
-          (!saved.value.presentation ||
-            (!saved.value.presentation.logo &&
-              saved.value.presentation.name === registration.applicationId &&
-              !saved.value.presentation.description))
-        ) {
-          try {
-            const page = await deployment.applications(context, {
-              applicationId: registration.applicationId,
-            });
-            if (closed) return;
-            const app = page.applications.find(
-              (a) =>
-                a.applicationId === registration.applicationId &&
-                a.pluginId === deployment.manifest.id,
-            );
-            if (app) {
-              registration.plugin = { ...registration.plugin, presentation: app.presentation };
-              await save(context, saved.value);
+      await Promise.all(
+        [...registrations.values()].map(async (registration) => {
+          const id = registration.connectionId;
+          if (closed || !permitted(context, id)) return;
+          const saved = await deps.storage.transaction(context, (tx) =>
+            tx.get<ChannelConnection & { presentation?: ChannelPresentation }>(
+              'connections',
+              localId(context, id),
+            ),
+          );
+          if (closed) return;
+          const deployment = deployments.get(registration.plugin.manifest.id);
+          if (
+            saved &&
+            registration.applicationId &&
+            deployment &&
+            !deployment.registration &&
+            (!saved.value.presentation ||
+              (!saved.value.presentation.logo &&
+                saved.value.presentation.name === registration.applicationId &&
+                !saved.value.presentation.description))
+          ) {
+            try {
+              const page = await deployment.applications(context, {
+                applicationId: registration.applicationId,
+              });
+              if (closed) return;
+              const app = page.applications.find(
+                (a) =>
+                  a.applicationId === registration.applicationId &&
+                  a.pluginId === deployment.manifest.id,
+              );
+              if (app) {
+                registration.plugin = { ...registration.plugin, presentation: app.presentation };
+                await save(context, saved.value);
+              }
+            } catch {
+              log.warn('channel.presentation.unavailable', { connectionId: id });
             }
-          } catch {
-            log.warn('channel.presentation.unavailable', { connectionId: id });
           }
-        }
-        if (closed) return;
-        if (
-          saved?.value.state === 'connected' ||
-          saved?.value.state === 'connecting' ||
-          (registration.enabledByDefault &&
-            (!saved ||
-              (saved.value.state === 'disconnected' && saved.value.lastError === 'unavailable')))
-        ) {
-          try {
-            await host.connect(context, id);
-          } catch {
-            /* connect persists a safe diagnostic; one failed source must not disable others. */
+          if (closed) return;
+          if (
+            saved?.value.state === 'connected' ||
+            saved?.value.state === 'connecting' ||
+            (registration.enabledByDefault &&
+              (!saved ||
+                (saved.value.state === 'disconnected' && saved.value.lastError === 'unavailable')))
+          ) {
+            try {
+              await host.connect(context, id);
+            } catch {
+              /* connect persists a safe diagnostic; one failed source must not disable others. */
+            }
           }
-        }
-      }
+        }),
+      );
     },
     async close() {
       closed = true;

@@ -320,3 +320,123 @@ test('stop() aborts and drains deferred background resume before closing storage
   await stopping;
   assert.deepEqual(events, ['bg.start', 'bg.finish', 'storage.close']);
 });
+
+test('deferBackgroundResume runs channel restore concurrently in background without blocking requests or stop()', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hh-deferred-startup-channels-'));
+  t.after(async () => {
+    resetLogging();
+    await rm(root, { recursive: true, force: true });
+  });
+  const dataRoot = join(root, 'data');
+  const runtimeConfigPath = join(root, 'native-profiles.json');
+  await writeFile(runtimeConfigPath, '{"profiles":[]}\n');
+  const baseInstalled = await createCatalog(root);
+  const logs = captureLogs();
+
+  const opened = await openRuntimeStorage({
+    dataRoot,
+    exclusive: false,
+    installedPlugins: baseInstalled,
+  });
+  t.after(() => closeRuntimeStorage(opened).catch(() => {}));
+
+  const events = [];
+  const origClose = opened.storage.close.bind(opened.storage);
+  opened.storage.close = async (options) => {
+    events.push('storage.close');
+    return origClose(options);
+  };
+
+  const startedA = Promise.withResolvers();
+  const startedB = Promise.withResolvers();
+  const releaseA = Promise.withResolvers();
+  const releaseB = Promise.withResolvers();
+  const makeChannelFactory = (id, started, release) => ({
+    id,
+    pluginId: id,
+    configurationOptional: true,
+    async configure() {
+      const manifest = {
+        id,
+        kind: 'channel',
+        version: '0.1.0',
+        contractVersion: 1,
+        implementation: 'implemented',
+      };
+      const registration = {
+        connectionId: id,
+        enabledByDefault: true,
+        plugin: {
+          manifest,
+          async create({ signal }) {
+            return {
+              capabilities: () => ({ ingress: [], outbound: false, resumable: true }),
+              async start() {
+                events.push(`${id}.start`);
+                started.resolve();
+                await Promise.race([
+                  release.promise,
+                  new Promise((resolve) =>
+                    signal.addEventListener('abort', resolve, { once: true }),
+                  ),
+                ]);
+                events.push(`${id}.end`);
+                signal.throwIfAborted();
+              },
+              async stop() {},
+            };
+          },
+        },
+      };
+      return {
+        manifest,
+        registration,
+        async applications() {
+          return { categories: [], applications: [] };
+        },
+        bind() {
+          return registration;
+        },
+        async close() {},
+      };
+    },
+  });
+
+  const installed = {
+    ...baseInstalled,
+    channels: () => [
+      makeChannelFactory('slow-channel-a', startedA, releaseA),
+      makeChannelFactory('slow-channel-b', startedB, releaseB),
+    ],
+  };
+
+  const service = await startRuntimeService(makeConfig(root, dataRoot, { runtimeConfigPath }), {
+    installedPlugins: installed,
+    storage: opened.storage,
+    deferBackgroundResume: true,
+    diagnostics: { logPath: join(root, 'runtime.log') },
+    createConversationIntegration: stubIntegration(async () => {}),
+  });
+  t.after(async () => {
+    releaseA.resolve();
+    releaseB.resolve();
+    await service.stop();
+  });
+
+  // Both channels must start in parallel without waiting for each other.
+  await Promise.all([startedA.promise, startedB.promise]);
+
+  // Authenticated requests and post_listen_ready must complete while both channels are still connecting.
+  const res = await fetch(`${service.url}/v1/agents`, {
+    headers: { Authorization: 'Bearer test-account-token-1234567890' },
+  });
+  assert.equal(res.status, 200);
+  await until(() => logs.some((e) => e.data?.phase === 'post_listen_ready'));
+
+  // stop() must abort and drain in-flight channel restores before closing storage.
+  await service.stop();
+  assert.ok(events.includes('slow-channel-a.end'));
+  assert.ok(events.includes('slow-channel-b.end'));
+  assert.ok(events.indexOf('slow-channel-a.end') < events.indexOf('storage.close'));
+  assert.ok(events.indexOf('slow-channel-b.end') < events.indexOf('storage.close'));
+});
