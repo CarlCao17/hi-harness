@@ -48,7 +48,7 @@ export const conversationToolDefinitions: readonly ToolDefinition[] = [
   {
     name: 'request_output',
     description:
-      '向用户交付文本、问卷、表单或产物的唯一入口。直接回复即时交付，后台主动输出由宿主审核与安排。content 保留完整事实、用户影响和必要行动。reason 声明原因：direct_reply 直接答复、mention_needs_reply 催本人回复点名、task_followup 跟进待办、update 进展或结果、authorized_external 授权外发。催回复默认从原渠道复核，优先用 event 类型 itemRef 指向来源事件；同批多条点名时在可选 recheck 指明 sourceApp、messageId，关联其他事项时补 eventId。群求助或原私聊也可指定原消息核实。混合提醒可用 actions 分项，给每项稳定 id、action、独立成段的 text 和必要的 recheck、latestUsefulAt；按顺序用空行拼成 content.text，链接及上下文放在对应段内。单项时直接填写 content 和可用的 latestUsefulAt。用 itemRef 关联事项、changeSummary 说明新增信息、evidenceRefs 引用依据（会话材料可用消息 ID），不自行声明授权或紧急豁免。accepted/deferred 不等于已发送，审核决定及后续投递状态由宿主回传原会话。文件链接使用完整绝对路径。',
+      '向用户交付文本、问卷、表单或产物的唯一入口。直接回复即时交付，后台主动输出由宿主审核与安排。content 保留完整事实、用户影响和必要行动。reason 声明原因：direct_reply 直接答复、mention_needs_reply 催本人回复点名、task_followup 跟进待办、update 进展或结果、authorized_external 授权外发。催回复默认从原渠道复核，优先用 event 类型 itemRef 指向来源事件；同批多条点名时在可选 recheck 指明 sourceApp、messageId，关联其他事项时补 eventId。群求助或原私聊也可指定原消息核实。混合提醒可用 actions 分项，给每项稳定 id、action、独立成段的 text 和必要的 recheck、latestUsefulAt；按顺序用空行拼成 content.text，链接及上下文放在对应段内。单项时直接填写 content 和可用的 latestUsefulAt。若 Goal 转交的是一条具体待办，从转交内容取得 taskId，用 tasks_get 核实原待办，并使用 itemRef 的 type=task 与核实后的 taskId。用 itemRef 关联事项、changeSummary 说明新增信息、evidenceRefs 引用依据（会话材料可用消息 ID），不自行声明授权或紧急豁免。accepted/deferred 不等于已发送，审核决定及后续投递状态由宿主回传原会话。文件链接使用完整绝对路径。',
     inputSchema: jsonSchema(outputInput.required({ reason: true })),
   },
 ];

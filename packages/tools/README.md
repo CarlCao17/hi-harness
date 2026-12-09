@@ -33,7 +33,7 @@ Task 字段区分 title 的动作与对象、description 的定义/当前有效�
 
 记忆洞察可在已托管、归属当前用户且仍活跃的 Goal 会话中传入 `dedupeEvidence`，另用 `evidenceRefs` 提供可核对的来源。`dedupeEvidence` 只接受 `issuedEvidence` 为当前主体、Goal 和轮次核对通过的标识。标识须来自本轮同一次 `memory_search_local`：返回了 `sourceKey` 时必须带上它，并至少带一个候选 `memoryId`；生成证据在发布时须仍是查询时的版本。校验失败返回 `evidence_not_issued`。宿主以该 Goal 和排序后的标识派生持久操作标识，跨事件、定时和重启返回已有汇报。传入证据去重时不能突破配额。标识只用于去重，来源与结论由调用方核对。
 
-goals_notify 的说明要求先判断用户关系、有用增量与知情时效；逐条提醒命中或约定汇总到点用 now，仅供下轮参考用 next。Main 仍独立核对用户可见交付。goals_publish_progress 是唯一的进展写入口，写给用户的金字塔式汇报；每个目标每 3 小时（北京时间固定窗口）最多 2 次，超出返回 publish_quota_exceeded 且不写入，返回值附带剩余可汇报次数；force 仅供真正重大的问题突破配额。汇报不通知主聊，即时告知用 goals_notify。
+goals_notify 的说明要求先判断用户关系、有用增量与知情时效；逐条提醒命中或约定汇总到点用 now，仅供下轮参考用 next。具体待办的转交应带上实际写入回执中的 taskId，Main 用 tasks_get 核实后，以 task 类型关联用户可见输出。Main 仍独立核对用户可见交付。goals_publish_progress 是唯一的进展写入口，写给用户的金字塔式汇报；每个目标每 3 小时（北京时间固定窗口）最多 2 次，超出返回 publish_quota_exceeded 且不写入，返回值附带剩余可汇报次数；force 仅供真正重大的问题突破配额。汇报不通知主聊，即时告知用 goals_notify。
 
 协调工具只接受 RuntimeHost 解析的当前 `ToolOrigin`，未托管的原生会话返回 `managed_run_required`。advance 由 Goals 校验主聊来源、目标 owner 和 active 状态，再进入现有会话队列；notify 由 Notifications 从来源 Goal 会话查目标及固定汇报主聊。模型不能填写来源身份或通知目的地。Runtime Service 丢弃外部 origin，按当前 SDK/native Session 重新解析；受托管的进展工具同时使用真实产品 runId。入队和通知使用产品 runId、callId、工具名组成的稳定操作 ID 去重。
 
