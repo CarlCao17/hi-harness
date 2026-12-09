@@ -69,6 +69,28 @@ test('event background enters the decision context without creating another ques
   assert.match(observed.state, /Earlier actionable message/);
 });
 
+test('Main routing leaves a Goal-owned risk with the Goal and preserves independent Main work', async () => {
+  const input = sample();
+  input.events = [input.events[2]];
+  input.routing_rules[0].description = '负责上线清单、交接与评审风险';
+  input.routing_rules.push({
+    target: { type: 'main_session', id: 'main' },
+    description: '主聊',
+    progress: '',
+    todo: [],
+  });
+
+  const context = await compileDecisionContext(input);
+  const main = context.questions.find(({ target }) => target.type === 'main_session');
+  const goal = context.questions.find(({ target }) => target.type === 'goal_session');
+  assert.match(main.instructions, /负责上线清单、交接与评审风险/);
+  assert.match(main.instructions, /即使风险紧急或需要用户及时知道，Main 对该事项也选 record/);
+  assert.match(main.instructions, /由 Goal 跟进并在需要时向主聊汇报/);
+  assert.match(main.instructions, /明确属于 Main 的独立工作/);
+  assert.match(main.instructions, /对于明确指定 Main 为目标的事件/);
+  assert.doesNotMatch(goal.instructions, /Main 对该事项也选 record/);
+});
+
 test('explicit main target is evaluated only for that session', async () => {
   const input = sample();
   input.events = [input.events[0]];

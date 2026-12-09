@@ -489,9 +489,9 @@ export const promptManifest = [
   },
   {
     id: 'decision.main-event',
-    version: '1.2.0',
+    version: '1.3.0',
     status: 'draft',
-    templatePath: 'templates/decision/main-event.v1.2.md',
+    templatePath: 'templates/decision/main-event.v1.3.md',
     variables: ['event_path', 'rule_path'],
   },
   {

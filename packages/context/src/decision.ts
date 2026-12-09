@@ -33,7 +33,7 @@ export async function compileDecisionContext(
       const isMain = target.type === 'main_session';
       const prompt = await prompts.render({
         id: isMain ? 'decision.main-event' : 'decision.events',
-        version: isMain ? '1.2.0' : '1.6.0',
+        version: isMain ? '1.3.0' : '1.6.0',
         variables: {
           event_path: `events[${eventIndex}].event`,
           rule_path: `routing_rules[${ruleIndex}]`,
