@@ -84,6 +84,8 @@ export interface CodexOptions {
   /** Defaults to on-request so the host can handle native approval prompts. */
   approvalPolicy?: 'never' | 'on-request' | 'on-failure' | 'untrusted';
   sandbox?: 'read-only' | 'workspace-write' | 'danger-full-access';
+  /** Fixed app-server permission profile for host-managed sessions. */
+  permissionsProfile?: string;
   /** Permit command networking while preserving the selected filesystem sandbox. Default true. */
   networkAccess?: boolean;
   /** Host-owned, scoped app grants. The driver never persists or creates a grant. */
