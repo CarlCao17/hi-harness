@@ -1075,7 +1075,9 @@ async function startWithProvider(
           ...(dependencies.harnessInstallations
             ? { harnessInstallations: dependencies.harnessInstallations }
             : {}),
-          backgroundSubagentRecovery: dependencies.backgroundSubagentRecovery === true,
+          backgroundSubagentRecovery:
+            dependencies.backgroundSubagentRecovery === true ||
+            dependencies.deferBackgroundStartup === true,
           ...(dependencies.createConversationIntegration
             ? { createConversationIntegration: dependencies.createConversationIntegration }
             : {}),
@@ -2866,9 +2868,8 @@ async function startWithProvider(
     );
     startupPhase(dependencies, 'gateway_listening');
     if (localRuntimes) {
-      if (dependencies.deferBackgroundStartup) {
-        await dependencies.registerLocalRuntimes?.(localRuntimes);
-      } else {
+      await dependencies.registerLocalRuntimes?.(localRuntimes);
+      if (!dependencies.deferBackgroundStartup) {
         await dependencies.startLocalRuntimes?.(localRuntimes);
       }
     }

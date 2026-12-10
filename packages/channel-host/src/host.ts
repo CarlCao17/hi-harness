@@ -1367,11 +1367,15 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
     },
     async disconnect(context, id) {
       const identity = key(context, id);
-      for (const [attempt, owner] of startingConnections) {
-        if (owner.identity === identity) attempt.abort();
-      }
+      const abortStarting = () => {
+        for (const [attempt, owner] of startingConnections) {
+          if (owner.identity === identity) attempt.abort();
+        }
+      };
+      abortStarting();
       cancelConnectionRetry(identity);
       await cancelAuthorization(context, id);
+      abortStarting();
       active.get(identity)?.abort.abort();
       await serial(context, id, async () => {
         cancelConnectionRetry(identity);
@@ -1581,50 +1585,58 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
             }
             if (closed) return;
             await serial(context, id, async () => {
-              const currentRegistration = registrations.get(id);
-              if (closed || !currentRegistration || !permitted(context, id)) return;
-              const current = await deps.storage.transaction(context, (tx) =>
-                tx.get<ChannelConnection & { presentation?: ChannelPresentation }>(
-                  'connections',
-                  localId(context, id),
-                ),
-              );
-              if (closed) return;
-              if (
-                prefetchedPresentation &&
-                current &&
-                currentRegistration.applicationId &&
-                needsPresentation(current.value, currentRegistration.applicationId)
-              ) {
-                currentRegistration.plugin = {
-                  ...currentRegistration.plugin,
-                  presentation: prefetchedPresentation,
-                };
-                await save(context, current.value);
-              }
-              if (closed) return;
               const identity = key(context, id);
-              if (active.get(identity)?.connection.state === 'connected') return;
-              if (
-                current?.value.state === 'connected' ||
-                current?.value.state === 'connecting' ||
-                (currentRegistration.enabledByDefault &&
-                  (!current ||
-                    (current.value.state === 'disconnected' &&
-                      current.value.lastError === 'unavailable')))
-              ) {
-                const attempt = new AbortController();
-                startingConnections.set(attempt, { identity });
-                try {
-                  await host.connect(context, id, {
-                    startSignal: attempt.signal,
-                    alreadyLocked: true,
-                  });
-                } catch {
-                  /* connect persists a safe diagnostic; one failed source must not disable others. */
-                } finally {
-                  startingConnections.delete(attempt);
+              const attempt = new AbortController();
+              startingConnections.set(attempt, { identity });
+              try {
+                const currentRegistration = registrations.get(id);
+                if (
+                  closed ||
+                  attempt.signal.aborted ||
+                  !currentRegistration ||
+                  !permitted(context, id)
+                )
+                  return;
+                const current = await deps.storage.transaction(context, (tx) =>
+                  tx.get<ChannelConnection & { presentation?: ChannelPresentation }>(
+                    'connections',
+                    localId(context, id),
+                  ),
+                );
+                if (closed || attempt.signal.aborted) return;
+                if (
+                  prefetchedPresentation &&
+                  current &&
+                  currentRegistration.applicationId &&
+                  needsPresentation(current.value, currentRegistration.applicationId)
+                ) {
+                  currentRegistration.plugin = {
+                    ...currentRegistration.plugin,
+                    presentation: prefetchedPresentation,
+                  };
+                  await save(context, current.value);
                 }
+                if (closed || attempt.signal.aborted) return;
+                if (active.get(identity)?.connection.state === 'connected') return;
+                if (
+                  current?.value.state === 'connected' ||
+                  current?.value.state === 'connecting' ||
+                  (currentRegistration.enabledByDefault &&
+                    (!current ||
+                      (current.value.state === 'disconnected' &&
+                        current.value.lastError === 'unavailable')))
+                ) {
+                  try {
+                    await host.connect(context, id, {
+                      startSignal: attempt.signal,
+                      alreadyLocked: true,
+                    });
+                  } catch {
+                    /* connect persists a safe diagnostic; one failed source must not disable others. */
+                  }
+                }
+              } finally {
+                startingConnections.delete(attempt);
               }
             });
           } catch {

@@ -976,10 +976,10 @@ export async function assembleRuntime(
         });
       })
       .catch((error: unknown) => {
-        modelUpgrades.delete(scope);
         if (error === waitingForDesktopDefault) {
           // The account can resume while this optional migration waits for the
           // desktop connection or background-starting local harness. Leave it eligible for a later read.
+          modelUpgrades.delete(scope);
           return;
         }
         log.warn('conversation_model_upgrade_failed', {

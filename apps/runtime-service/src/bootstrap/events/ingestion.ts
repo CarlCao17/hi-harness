@@ -285,23 +285,28 @@ export function assembleIngestion(
   }
   let closed = false;
   const owners = new Map<string, { ready: Promise<void>; loops: ReturnType<typeof startLoop>[] }>();
-  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const retryStates = new Map<
+    string,
+    { attempts: number; timer?: ReturnType<typeof setTimeout> }
+  >();
   function clearRetryTimers() {
-    for (const timer of retryTimers.values()) clearTimeout(timer);
-    retryTimers.clear();
+    for (const state of retryStates.values()) {
+      if (state.timer !== undefined) clearTimeout(state.timer);
+    }
+    retryStates.clear();
   }
-  async function resume(context: RequestContext, attempt = 0) {
+  async function runResume(context: RequestContext, fromRetry: boolean) {
     if (closed) return;
     const key = JSON.stringify([dataScopeKey(context.scope), context.principalId]);
     let owner = owners.get(key);
     if (!owner) {
-      const existingTimer = retryTimers.get(key);
-      if (existingTimer !== undefined) {
-        clearTimeout(existingTimer);
-        retryTimers.delete(key);
+      if (deferRestore && !fromRetry) {
+        const retryState = retryStates.get(key);
+        if (retryState && (retryState.timer !== undefined || retryState.attempts >= 5)) return;
       }
       const loops: ReturnType<typeof startLoop>[] = [];
       const ready = channels.restore(context).then(() => {
+        retryStates.delete(key);
         if (closed) return;
         for (const { connectionId, groupId, intervalMs } of polling) {
           loops.push(
@@ -327,14 +332,22 @@ export function assembleIngestion(
       if (deferRestore) {
         void ready.catch(() => {
           if (owners.get(key) === owner) owners.delete(key);
-          if (closed || attempt >= 5 || retryTimers.has(key)) return;
-          const delayMs = Math.min(300_000, 30_000 * 2 ** attempt);
-          const timer = setTimeout(() => {
-            retryTimers.delete(key);
-            void resume(context, attempt + 1);
+          if (closed) return;
+          const prev = retryStates.get(key);
+          const attempts = (prev?.attempts ?? 0) + 1;
+          if (prev?.timer !== undefined) clearTimeout(prev.timer);
+          if (attempts >= 5) {
+            retryStates.set(key, { attempts });
+            return;
+          }
+          const delayMs = Math.min(300_000, 30_000 * 2 ** (attempts - 1));
+          const state: { attempts: number; timer?: ReturnType<typeof setTimeout> } = { attempts };
+          state.timer = setTimeout(() => {
+            if (retryStates.get(key) === state) delete state.timer;
+            void runResume(context, true);
           }, delayMs);
-          timer.unref();
-          retryTimers.set(key, timer);
+          state.timer.unref();
+          retryStates.set(key, state);
         });
         return;
       }
@@ -349,14 +362,14 @@ export function assembleIngestion(
   }
   return {
     channels,
-    resume,
+    resume: (context: RequestContext) => runResume(context, false),
     ...(options.authorization ? { authorization: options.authorization } : {}),
     async close() {
       closed = true;
       clearRetryTimers();
       const results = await Promise.allSettled([
         ...[...owners.values()].map(async ({ ready, loops }) => {
-          await ready;
+          await ready.catch(() => {});
           await Promise.all(loops.map((loop) => loop.stop()));
         }),
         channels.close(),

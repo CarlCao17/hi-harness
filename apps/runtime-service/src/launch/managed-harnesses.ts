@@ -388,6 +388,7 @@ export function createManagedHarnesses(
           )
             throw new Error('harness_plugin_unavailable');
         }
+        if (closed || abortSignal.aborted) throw new Error('harness_start_aborted');
       } catch (error) {
         if (children.get(runtime.id) === child) children.delete(runtime.id);
         child.kill();

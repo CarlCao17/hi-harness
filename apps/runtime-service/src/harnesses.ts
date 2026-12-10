@@ -458,9 +458,9 @@ export function createRuntimeHost(options: RuntimeHarnessOptions): RuntimeHarnes
     ...host,
     isProfileStarting: (profileId) => startingChecks.get(profileId)?.() ?? false,
     registerHarnessProfile: (profile) => {
+      host.registerProfile(configureRuntimeProfile(profile, options));
       if (profile.isStarting) startingChecks.set(profile.profileId, profile.isStarting);
       else startingChecks.delete(profile.profileId);
-      host.registerProfile(configureRuntimeProfile(profile, options));
     },
   };
 }

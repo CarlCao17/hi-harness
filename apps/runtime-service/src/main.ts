@@ -323,12 +323,13 @@ async function main(
       // Scope trade-off: keep fast local SQLite resume synchronous (~30ms) to avoid a complex
       // multi-stage startupHold state machine, while deferring only the two slow external I/O paths
       // (managed harness daemon boot and external channel restore) off the startup critical path.
+      const deferBackgroundStartup = dependencies.deferBackgroundStartup ?? supervised;
       service = await startRuntimeService(config, {
         ...(file.startup?.backgroundSubagentRecovery && { backgroundSubagentRecovery: true }),
         ...(file.startup?.ignoreUnknownIngestionChannels && {
           ignoreUnknownIngestionChannels: true,
         }),
-        deferBackgroundStartup: supervised,
+        deferBackgroundStartup,
         harnessInstallations: installations,
         connectManagedHarness: harnesses.connect,
         ...dependencies,
@@ -353,8 +354,10 @@ async function main(
               registerEmbeddingActivation: embedding.setActivationHandler,
             }
           : {}),
-        ...(config.runtimeConfigPath && !dependencies.startLocalRuntimes
-          ? supervised
+        ...(config.runtimeConfigPath &&
+        !dependencies.registerLocalRuntimes &&
+        !dependencies.startLocalRuntimes
+          ? deferBackgroundStartup
             ? {
                 registerLocalRuntimes: harnesses.registerSaved,
                 startLocalRuntimes: (_control, signal) => harnesses!.startSaved(signal),
