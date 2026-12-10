@@ -1162,7 +1162,7 @@ private final class DesktopTitlebarDragView: NSView {
             }
             return NSNull()
         case "desktopStatus":
-            var value: [String: Any] = ["notificationDatabase": notificationAccessStatus(), "verification": config.verification == true]
+            var value: [String: Any] = ["notificationDatabase": await notificationAccessStatusAsync(), "verification": config.verification == true]
             value["collector"] = collector.status()
             value["selectedApplications"] = collector.selectedApplications
             return value
@@ -1466,10 +1466,10 @@ private final class DesktopTitlebarDragView: NSView {
 }
 struct BridgeError: Error { let code: String }
 
-func notificationAccessStatus() -> String {
+func notificationAccessStatusAsync() async -> String {
     let source = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Group Containers/group.com.apple.usernoted/db2/db").path
     var permission = "readable"
-    do { _ = try readNotifications(path: source, afterTime: Date().timeIntervalSinceReferenceDate, afterSequence: 0, subscriptions: [:]) }
+    do { _ = try await readNotificationsAsync(path: source, afterTime: Date().timeIntervalSinceReferenceDate, afterSequence: 0, subscriptions: [:], timeoutSeconds: 1.0) }
     catch { permission = (error as? CollectorError)?.rawValue ?? "unavailable" }
     return permission
 }

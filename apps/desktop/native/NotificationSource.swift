@@ -55,3 +55,118 @@ func readNotifications(path: String, afterTime: Double, afterSequence: Int64, su
         rows.append(item)
     }
 }
+
+private final class NotificationReadGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finishedResult: Result<NotificationPage, Error>?
+    private var continuation: CheckedContinuation<NotificationPage, Error>?
+
+    var isFinished: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return finishedResult != nil
+    }
+
+    func attach(_ continuation: CheckedContinuation<NotificationPage, Error>) {
+        lock.lock()
+        if let result = finishedResult {
+            self.continuation = nil
+            lock.unlock()
+            continuation.resume(with: result)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+    }
+
+    func finish(_ result: Result<NotificationPage, Error>) {
+        lock.lock()
+        guard finishedResult == nil else { lock.unlock(); return }
+        finishedResult = result
+        let continuation = self.continuation
+        self.continuation = nil
+        lock.unlock()
+        continuation?.resume(with: result)
+    }
+}
+
+private final class NotificationDatabaseWorker: @unchecked Sendable {
+    static let shared = NotificationDatabaseWorker()
+    private let queue = DispatchQueue(label: "dev.hh.desktop.notification-database", qos: .utility)
+    private let lock = NSLock()
+    private var queuedCount = 0
+
+    func read(
+        path: String,
+        afterTime: Double,
+        afterSequence: Int64,
+        subscriptions: [String: Double],
+        timeoutSeconds: Double? = nil
+    ) async throws -> NotificationPage {
+        try Task.checkCancellation()
+        lock.lock()
+        guard queuedCount < 2 else {
+            lock.unlock()
+            throw CollectorError.permissionOrDatabaseUnavailable
+        }
+        queuedCount += 1
+        lock.unlock()
+
+        let gate = NotificationReadGate()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                gate.attach(continuation)
+                if Task.isCancelled {
+                    lock.lock()
+                    queuedCount -= 1
+                    lock.unlock()
+                    gate.finish(.failure(CancellationError()))
+                    return
+                }
+                if let timeoutSeconds {
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds) {
+                        gate.finish(.failure(CollectorError.permissionOrDatabaseUnavailable))
+                    }
+                }
+                queue.async { [self] in
+                    defer {
+                        lock.lock()
+                        queuedCount -= 1
+                        lock.unlock()
+                    }
+                    if gate.isFinished { return }
+                    do {
+                        let page = try readNotifications(
+                            path: path,
+                            afterTime: afterTime,
+                            afterSequence: afterSequence,
+                            subscriptions: subscriptions
+                        )
+                        gate.finish(.success(page))
+                    } catch {
+                        gate.finish(.failure(error))
+                    }
+                }
+            }
+        } onCancel: {
+            gate.finish(.failure(CancellationError()))
+        }
+    }
+}
+
+// Keep protected Notification Center SQLite reads off the main actor so TCC prompts or slow I/O never freeze the UI.
+func readNotificationsAsync(
+    path: String,
+    afterTime: Double,
+    afterSequence: Int64,
+    subscriptions: [String: Double],
+    timeoutSeconds: Double? = nil
+) async throws -> NotificationPage {
+    try await NotificationDatabaseWorker.shared.read(
+        path: path,
+        afterTime: afterTime,
+        afterSequence: afterSequence,
+        subscriptions: subscriptions,
+        timeoutSeconds: timeoutSeconds
+    )
+}
