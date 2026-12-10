@@ -438,7 +438,7 @@ export function desktopAccounts(
                 '/v1/harness-installations/codex?view=selected',
               ].includes(target)) ||
             (request.method === 'GET' &&
-              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|dsh)\/status|dsh\/setup)$/.test(
+              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|claude-code|dsh)\/status|dsh\/setup)$/.test(
                 target,
               )) ||
             (request.method === 'POST' &&

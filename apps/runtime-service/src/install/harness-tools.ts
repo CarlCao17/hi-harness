@@ -60,13 +60,15 @@ export async function acpEntryIdentity(
 export type InstallKind = InstallableHarnessKind;
 // Keep the original four installable statuses while including optional drivers selected by the distribution.
 export const harnessKinds = installableHarnessKinds.filter(
-  (kind) => (kind !== 'dsh' && kind !== 'antigravity') || selectedHarnesses().includes(kind),
+  (kind) =>
+    (kind !== 'dsh' && kind !== 'antigravity' && kind !== 'claude-code') ||
+    selectedHarnesses().includes(kind),
 );
 type ManagedInstallKind = 'pi' | 'opencode' | 'openclaw' | 'dsh' | 'antigravity';
 type Entry = { command: string; args: string[] };
 const direct = (command: string): Entry => ({ command, args: [] });
 const executableNames = (kind: InstallKind): readonly string[] =>
-  kind === 'antigravity' ? ['agy', 'antigravity'] : [kind];
+  kind === 'antigravity' ? ['agy', 'antigravity'] : kind === 'claude-code' ? ['claude'] : [kind];
 const versions: Record<ManagedInstallKind, string> = {
   dsh: '0.2.2-rc.5',
   pi: '1.5.2',
@@ -290,6 +292,23 @@ export async function probeHarnessVersion(entry: Entry) {
 
 export async function probeHarness(kind: InstallKind, entry: Entry) {
   try {
+    if (kind === 'claude-code') {
+      return await withPrivateTempDirectory(async (cwd) => {
+        const env = installEnvironment(cwd);
+        const harness = createHarness('claude-code', {
+          cwd,
+          command: entry.command,
+          commandArgs: entry.args,
+          env,
+        });
+        try {
+          const info = await harness.describe();
+          return info.availability === 'ready' ? (info.version ?? undefined) : undefined;
+        } finally {
+          await harness.dispose();
+        }
+      });
+    }
     if (kind === 'pi' || kind === 'dsh' || kind === 'antigravity') {
       return await withPrivateTempDirectory(async (cwd) => {
         const env = installEnvironment(cwd);
@@ -398,7 +417,7 @@ export function createHarnessInstallations(
         yield direct(entry.command);
       if (saved.lastVerified && isAbsolute(saved.lastVerified)) yield direct(saved.lastVerified);
       if (saved.fallback && isAbsolute(saved.fallback)) yield direct(saved.fallback);
-    } else {
+    } else if (kind !== 'claude-code') {
       yield managedEntry(kind, root(kind));
       const otherVersions = (await listDirectories(tools))
         .filter((name) => {
@@ -438,6 +457,12 @@ export function createHarnessInstallations(
       if (windows && kind === 'dsh') {
         // A global npm install publishes a .cmd shim. Invoke its script with a host Node.
         const script = join(dir, 'node_modules/@deepseek-ai/dsh/lib/bin.js');
+        if (await isLocalRegularFile(script))
+          for (const nodeDir of directories)
+            yield { command: join(nodeDir, 'node.exe'), args: [script] };
+      }
+      if (windows && kind === 'claude-code') {
+        const script = join(dir, 'node_modules/@anthropic-ai/claude-code/cli.js');
         if (await isLocalRegularFile(script))
           for (const nodeDir of directories)
             yield { command: join(nodeDir, 'node.exe'), args: [script] };
@@ -509,7 +534,7 @@ export function createHarnessInstallations(
       )
         continue;
       const version =
-        versionOnly && kind !== 'antigravity' && kind !== 'dsh'
+        versionOnly && kind !== 'antigravity' && kind !== 'dsh' && kind !== 'claude-code'
           ? kind === 'codex'
             ? await versionForStatus(entry.command)
             : await probeHarnessVersion(entry)
@@ -539,6 +564,8 @@ export function createHarnessInstallations(
         if (!supported) throw new Error('harness_install_unsupported');
         await selectCodexRelease(directory, null);
       }
+    } else if (kind === 'claude-code') {
+      throw new Error('harness_install_unsupported');
     } else {
       await installPrivateDirectory(root(kind), async (stage, scratch) => {
         await installPackage(kind, stage, scratch);

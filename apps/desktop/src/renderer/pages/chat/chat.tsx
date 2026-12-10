@@ -3561,7 +3561,7 @@ export function ChatView({
               >
                 <Icon name="plus" />
               </button>
-              {chat && (chat.kind === 'codex' || chat.kind === 'pi') && (
+              {chat && ['codex', 'pi', 'claude-code'].includes(chat.kind) && (
                 <PermissionMenu
                   label={t('desktop.chat.permission', {
                     mode: String(

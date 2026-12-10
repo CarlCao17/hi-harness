@@ -1288,6 +1288,15 @@ importers:
       "@types/node":
         specifier: 22.20.5
         version: 22.20.5
+  packages/harness-driver-claude-code:
+    dependencies:
+      "@hh/harness-adapter":
+        specifier: workspace:*
+        version: link:../harness-adapter
+    devDependencies:
+      "@types/node":
+        specifier: 22.20.5
+        version: 22.20.5
   packages/harness-driver-dsh:
     dependencies:
       '@hh/harness-adapter':

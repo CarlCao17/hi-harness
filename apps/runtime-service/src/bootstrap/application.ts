@@ -2594,7 +2594,7 @@ async function startWithProvider(
           const rows = await Promise.all(
             kinds.map(async (kind) => {
               const entry = await installs.discover(kind, true);
-              if (requestedKind && kind === 'dsh')
+              if (requestedKind && (kind === 'dsh' || kind === 'claude-code'))
                 await nativeRuntime?.runtimes.invalidateManagedEntry(
                   kind,
                   await acpEntryIdentity(entry),

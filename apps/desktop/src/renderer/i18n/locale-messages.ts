@@ -859,7 +859,12 @@ export const zhCN = {
   'settings.codex.devRestartPending':
     'Codex 已安装，等待开发 Runtime 加载新版。如果没有自动切换，请重启开发 Runtime。',
   'settings.codex.lastKnownVersion': '上次检测到的版本：',
-  'settings.harnessSettings.usesYourConfiguredClaudeCode': '使用已配置的 Claude Code。',
+  'settings.harnessSettings.usesYourConfiguredClaudeCode':
+    '使用本机已安装的 Claude Code CLI（claude）及其账号模型与权限配置。',
+  'settings.harnessSettings.claudeCodeSignIn':
+    '首次对话前，请在服务主机终端运行 claude auth login 登录账号（或配置 ANTHROPIC_API_KEY），再点击「重新检查」。',
+  'settings.harnessSettings.claudeCodeInstallHint':
+    '服务主机上未检测到可用的 Claude Code CLI（claude）。请先在本机安装并完成登录，再点击「重新检查」。',
   'settings.harnessSettings.usesYourConfiguredAntigravity':
     '使用本机已安装的 Antigravity CLI（agy）及其账号模型。',
   'settings.harnessSettings.cliInstalled': '{runtime} CLI 已安装。',
@@ -3918,7 +3923,12 @@ export const en = {
   'settings.codex.devRestartPending':
     'Codex is installed. If the development Runtime does not reload automatically, restart it to use the new version.',
   'settings.codex.lastKnownVersion': 'Last detected version:',
-  'settings.harnessSettings.usesYourConfiguredClaudeCode': 'Uses your configured Claude Code.',
+  'settings.harnessSettings.usesYourConfiguredClaudeCode':
+    'Uses your installed Claude Code CLI (claude), models, and permission settings.',
+  'settings.harnessSettings.claudeCodeSignIn':
+    'Before the first conversation, run claude auth login on the Runtime Service host (or configure ANTHROPIC_API_KEY), then click Check again.',
+  'settings.harnessSettings.claudeCodeInstallHint':
+    'No usable Claude Code CLI (claude) was found on the service host. Install and sign in locally, then click Check again.',
   'settings.harnessSettings.usesYourConfiguredAntigravity':
     'Uses your installed Antigravity CLI (agy) and account models.',
   'settings.harnessSettings.cliInstalled': '{runtime} CLI is installed.',

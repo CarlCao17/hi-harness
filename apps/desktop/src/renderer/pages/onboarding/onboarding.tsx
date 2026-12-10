@@ -436,7 +436,10 @@ function AgentSelection({
   const ready = profiles.filter(
     (item) =>
       !checkingKind(item.kind) &&
-      (item.kind === 'antigravity' || item.kind === 'dsh' || installed[item.kind] !== false) &&
+      (item.kind === 'antigravity' ||
+        item.kind === 'claude-code' ||
+        item.kind === 'dsh' ||
+        installed[item.kind] !== false) &&
       (item.availability === 'ready' || (item.kind === 'codex' && codex?.state === 'ready')) &&
       (item.kind !== 'codex' ||
         !bridge ||
@@ -509,6 +512,7 @@ function AgentSelection({
             'openclaw',
             'opencode',
             'antigravity',
+            'claude-code',
             'dsh',
           ]);
         } finally {
@@ -686,7 +690,7 @@ function AgentSelection({
                 : ready.filter((item) => item.kind === kind);
             const progress = setup.active[kind];
             const managed = kind === 'openclaw' || kind === 'opencode';
-            const supportsSetup = isInstallableHarnessKind(kind);
+            const supportsSetup = isInstallableHarnessKind(kind) && kind !== 'claude-code';
             const installedCli = installed[kind];
             const checking = checkingKind(kind);
             const statusUnverified =
@@ -697,7 +701,8 @@ function AgentSelection({
               : statusUnverified
                 ? 'settings.onboarding.unverified'
                 : (nativeCodex && codex?.state === 'missing') ||
-                    ((managed || kind === 'dsh') && installedCli === false)
+                    ((managed || kind === 'dsh' || kind === 'claude-code') &&
+                      installedCli === false)
                   ? 'settings.onboarding.notInstalled'
                   : profiles.some((item) => item.kind === kind) ||
                       (nativeCodex && codex?.state === 'failed')
