@@ -564,6 +564,8 @@ async function startWithProvider(
   const defaultSkillSync = dependencies.syncDefaultSkills;
   const defaultSkillSyncReadyAfter = new Map<string, number>();
   const defaultSkillSyncStop = new AbortController();
+  const backgroundLocalStop = new AbortController();
+  let backgroundLocalStart: Promise<void> | undefined;
   function scheduleDefaultSkills(
     context: RequestContext,
     workspace: string,
@@ -1467,6 +1469,7 @@ async function startWithProvider(
         dependencies.ingestion,
         processing.events,
         registry,
+        Boolean(dependencies.deferBackgroundStartup),
       );
     } else {
       // Installations without a static ingestion file still contribute their application catalogs.
@@ -1516,6 +1519,7 @@ async function startWithProvider(
           },
           processing.events,
           registry,
+          Boolean(dependencies.deferBackgroundStartup),
         );
     }
     sourceTools = createSourceToolService(processing.events, ingestion?.channels);
@@ -2861,7 +2865,13 @@ async function startWithProvider(
       }),
     );
     startupPhase(dependencies, 'gateway_listening');
-    if (localRuntimes) await dependencies.startLocalRuntimes?.(localRuntimes);
+    if (localRuntimes) {
+      if (dependencies.deferBackgroundStartup) {
+        await dependencies.registerLocalRuntimes?.(localRuntimes);
+      } else {
+        await dependencies.startLocalRuntimes?.(localRuntimes);
+      }
+    }
     if (!dependencies.authenticate) {
       enterpriseContextRefresh = startLoop(
         async () => {
@@ -2902,12 +2912,25 @@ async function startWithProvider(
     }
     if (nativeRuntime || dependencies.ingestion)
       await writeRuntimeState(config.storage.dataRoot, gateway.url);
+    if (dependencies.deferBackgroundStartup && localRuntimes && dependencies.startLocalRuntimes) {
+      const startLocalRuntimes = dependencies.startLocalRuntimes;
+      backgroundLocalStart = Promise.resolve()
+        .then(() => startLocalRuntimes(localRuntimes, backgroundLocalStop.signal))
+        .catch((error) => {
+          if (!backgroundLocalStop.signal.aborted) {
+            log.warn('local_runtimes.background_start_failed', {
+              errorType: error instanceof Error ? error.name : 'Unknown',
+            });
+          }
+        });
+    }
     return {
       url: gateway.url,
       ...(localRuntimes ? { localRuntimes } : {}),
       ...(nativeRuntime ? { tryPauseForRestart: nativeRuntime.tryPauseForRestart } : {}),
       beginStorageRestart() {
         defaultSkillSyncStop.abort();
+        backgroundLocalStop.abort();
       },
       storage: {
         databasePath: storage.databasePath,
@@ -2917,12 +2940,14 @@ async function startWithProvider(
       stop() {
         stopping ??= (async () => {
           defaultSkillSyncStop.abort();
+          backgroundLocalStop.abort();
           const failures: unknown[] = [];
           for (const [stage, close] of [
             ['external_login', () => externalLogin?.close()],
             ['dsh_setup', () => dshSetup?.dispose()],
             ['browser_companion', () => browserConnection?.close() ?? Promise.resolve()],
             ['gateway', () => gateway!.close()],
+            ['background_local_runtimes', () => backgroundLocalStart ?? Promise.resolve()],
             ['diagnostic_reports', () => diagnosticReports?.close()],
             ['ingestion', () => ingestion?.close()],
             ['channel_deployments', closeDiscoveredDeployments],
@@ -2966,10 +2991,12 @@ async function startWithProvider(
     };
   } catch (error) {
     defaultSkillSyncStop.abort();
+    backgroundLocalStop.abort();
     externalLogin?.close();
     for (const close of [
       () => browserConnection?.close() ?? Promise.resolve(),
       () => gateway?.close(),
+      () => backgroundLocalStart ?? Promise.resolve(),
       () => diagnosticReports?.close(),
       () => ingestion?.close(),
       closeDiscoveredDeployments,

@@ -146,6 +146,9 @@ async function main(
         }
       }
       monitoring?.close();
+      // Abort background harness discovery/startup (killing only still-starting children) while
+      // leaving already-running daemons alive until service.stop() drains active turns.
+      harnesses?.beginClose();
       try {
         await service!.stop();
       } finally {
@@ -317,14 +320,15 @@ async function main(
         ? createStartupMigrationReporter()
         : undefined;
     try {
-      // Scope trade-off: keep post-listen startup synchronous here so this change stays focused on
-      // low-risk cold-start wins; deferring managed harness / channel / schedule resumption off the
-      // gateway-listen critical path is tracked separately as a dedicated follow-up.
+      // Scope trade-off: keep fast local SQLite resume synchronous (~30ms) to avoid a complex
+      // multi-stage startupHold state machine, while deferring only the two slow external I/O paths
+      // (managed harness daemon boot and external channel restore) off the startup critical path.
       service = await startRuntimeService(config, {
         ...(file.startup?.backgroundSubagentRecovery && { backgroundSubagentRecovery: true }),
         ...(file.startup?.ignoreUnknownIngestionChannels && {
           ignoreUnknownIngestionChannels: true,
         }),
+        deferBackgroundStartup: supervised,
         harnessInstallations: installations,
         connectManagedHarness: harnesses.connect,
         ...dependencies,
@@ -350,7 +354,12 @@ async function main(
             }
           : {}),
         ...(config.runtimeConfigPath && !dependencies.startLocalRuntimes
-          ? { startLocalRuntimes: harnesses.restore }
+          ? supervised
+            ? {
+                registerLocalRuntimes: harnesses.registerSaved,
+                startLocalRuntimes: (_control, signal) => harnesses!.startSaved(signal),
+              }
+            : { startLocalRuntimes: harnesses.restore }
           : {}),
       });
     } finally {

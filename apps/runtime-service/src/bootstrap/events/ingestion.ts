@@ -238,6 +238,7 @@ export function assembleIngestion(
   >,
   events: EventService,
   registry?: import('@hh/plugin-sdk').PluginRegistry,
+  deferRestore = false,
 ) {
   const secrets = createRuntimeSecretStore(
     resolve(options.dataDirectory, 'auth/channel-ingress.json'),
@@ -284,11 +285,21 @@ export function assembleIngestion(
   }
   let closed = false;
   const owners = new Map<string, { ready: Promise<void>; loops: ReturnType<typeof startLoop>[] }>();
-  async function resume(context: RequestContext) {
+  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  function clearRetryTimers() {
+    for (const timer of retryTimers.values()) clearTimeout(timer);
+    retryTimers.clear();
+  }
+  async function resume(context: RequestContext, attempt = 0) {
     if (closed) return;
     const key = JSON.stringify([dataScopeKey(context.scope), context.principalId]);
     let owner = owners.get(key);
     if (!owner) {
+      const existingTimer = retryTimers.get(key);
+      if (existingTimer !== undefined) {
+        clearTimeout(existingTimer);
+        retryTimers.delete(key);
+      }
       const loops: ReturnType<typeof startLoop>[] = [];
       const ready = channels.restore(context).then(() => {
         if (closed) return;
@@ -313,6 +324,20 @@ export function assembleIngestion(
       });
       owner = { ready, loops };
       owners.set(key, owner);
+      if (deferRestore) {
+        void ready.catch(() => {
+          if (owners.get(key) === owner) owners.delete(key);
+          if (closed || attempt >= 5 || retryTimers.has(key)) return;
+          const delayMs = Math.min(300_000, 30_000 * 2 ** attempt);
+          const timer = setTimeout(() => {
+            retryTimers.delete(key);
+            void resume(context, attempt + 1);
+          }, delayMs);
+          timer.unref();
+          retryTimers.set(key, timer);
+        });
+        return;
+      }
       try {
         await ready;
       } catch (error) {
@@ -320,7 +345,7 @@ export function assembleIngestion(
         throw error;
       }
     }
-    await owner.ready;
+    if (!deferRestore) await owner.ready;
   }
   return {
     channels,
@@ -328,6 +353,7 @@ export function assembleIngestion(
     ...(options.authorization ? { authorization: options.authorization } : {}),
     async close() {
       closed = true;
+      clearRetryTimers();
       const results = await Promise.allSettled([
         ...[...owners.values()].map(async ({ ready, loops }) => {
           await ready;

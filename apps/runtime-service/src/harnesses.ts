@@ -394,11 +394,13 @@ function configureRuntimeProfile(
             ...config.options,
             ...resolved,
           });
-        } else if (config.kind === 'openclaw')
+        } else if (config.kind === 'openclaw') {
+          await profile.waitUntilReady?.();
           harness = createHarness('openclaw', { ...config.options, bridge: await bridge() });
-        else if (config.kind === 'opencode')
+        } else if (config.kind === 'opencode') {
+          await profile.waitUntilReady?.();
           harness = createHarness('opencode', { ...config.options, bridge: await bridge() });
-        else if (config.kind === 'pi')
+        } else if (config.kind === 'pi')
           harness = createHarness('pi', {
             ...config.options,
             ...(await entry('pi', config.options)),
@@ -444,14 +446,22 @@ function configureRuntimeProfile(
 
 /** Application composition entry: Host receives only configured resource factories. */
 export function createRuntimeHost(options: RuntimeHarnessOptions): RuntimeHarnessHost {
+  const startingChecks = new Map<string, () => boolean>();
+  for (const profile of options.profiles) {
+    if (profile.isStarting) startingChecks.set(profile.profileId, profile.isStarting);
+  }
   const host = createHost(
     options,
     options.profiles.map((profile) => configureRuntimeProfile(profile, options)),
   );
   return {
     ...host,
-    registerHarnessProfile: (profile) =>
-      host.registerProfile(configureRuntimeProfile(profile, options)),
+    isProfileStarting: (profileId) => startingChecks.get(profileId)?.() ?? false,
+    registerHarnessProfile: (profile) => {
+      if (profile.isStarting) startingChecks.set(profile.profileId, profile.isStarting);
+      else startingChecks.delete(profile.profileId);
+      host.registerProfile(configureRuntimeProfile(profile, options));
+    },
   };
 }
 
