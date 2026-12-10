@@ -681,6 +681,8 @@ export class Harness {
       id,
       binding.session.nativeId,
       options.userInputDeniedReason,
+      options.diagnosticActivity,
+      options.diagnosticConversation,
     );
     this.executions.set(execution.id, execution);
     const abort = () => {
