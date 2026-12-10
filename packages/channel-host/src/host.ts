@@ -216,193 +216,6 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
       return next;
     });
   }
-  async function connectLocked(
-    context: RequestContext,
-    id: string,
-    { retry, startSignal, initialIdentity }: ConnectionStart = {},
-  ): Promise<ChannelConnection> {
-    const identity = key(context, id);
-    if (closed || startSignal?.aborted || (retry && connectionRetries.get(identity) !== retry))
-      throw new ChannelError('not_connected');
-    cancelConnectionRetry(identity);
-    const plugin = registrations.get(id)?.plugin;
-    if (!plugin || !permitted(context, id)) throw new ChannelError('invalid_input');
-    const previous = active.get(identity);
-    if (previous?.connection.state === 'connected') {
-      await previous.adapter.refreshAccounts?.();
-      return previous.connection;
-    }
-    if (previous) {
-      previous.abort.abort();
-      await Promise.allSettled([...previous.calls]);
-      await previous.adapter.stop(id);
-      active.delete(identity);
-    }
-    const abort = new AbortController();
-    const signal = AbortSignal.any(
-      startSignal ? [abort.signal, lifetime.signal, startSignal] : [abort.signal, lifetime.signal],
-    );
-    const starting: ChannelConnection = {
-      connectionId: id,
-      pluginId: plugin.manifest.id,
-      applicationId: registrations.get(id)?.applicationId ?? plugin.manifest.id,
-      state: 'connecting',
-    };
-    // A newly created channel becomes durable only once its receiver is ready.
-    const connection = initialIdentity
-      ? { ...starting, identity: initialIdentity }
-      : await save(context, starting);
-    const checkpointId = localId(context, id);
-    let adapter: ChannelAdapter | undefined;
-    const ownedEvent = (value: Event): Event => {
-      signal.throwIfAborted();
-      const event = EventSchema.parse(value);
-      if (event.target) throw new ChannelError('invalid_input');
-      return {
-        ...event,
-        request_id: `${id}:${event.request_id}`,
-        client: {
-          ...event.client,
-          detail: {
-            ...event.client.detail,
-            ...(entry.connection.identity ? { app_name: entry.connection.identity.name } : {}),
-            connection_id: id,
-            plugin_id: plugin.manifest.id,
-          },
-        },
-      };
-    };
-    let entry: Omit<Active, 'adapter'> = {
-      owner: context,
-      connection,
-      abort,
-      calls: new Set(),
-      syncs: new Map(),
-      statuses: new Map(),
-    };
-    try {
-      const background = await backgroundStatus(context, id);
-      for (const status of await pollingStatuses(context, id)) {
-        if (!status.endedAt) {
-          if (status.state === 'running') status.error = 'interrupted';
-          status.state = 'failed';
-          status.error ??= 'interrupted';
-          status.endedAt = new Date().toISOString();
-          status.lastFailure = {
-            runId: status.runId,
-            phase: status.phase,
-            at: status.endedAt,
-            error: status.error,
-          };
-          log.warn('channel.sync.interrupted', { connectionId: id, ...status.lastFailure });
-          persistStatus(context, id, status);
-        }
-        entry.statuses.set(status.groupId, status);
-      }
-      adapter = await plugin.create({
-        config: deps.registry?.policy(plugin.manifest.id)?.config ?? {},
-        request: context,
-        signal,
-        reportSyncStatus: (status, kind = 'background') => {
-          if (kind === 'poll') reportPoll(context, id, entry, status);
-          else reportBackground(context, id, background, status);
-        },
-        async publish(value) {
-          return deps.ingest(context, ownedEvent(value));
-        },
-        async publishBatch(values) {
-          return deps.ingestBatch(context, values.map(ownedEvent));
-        },
-        async loadCheckpoint(connectionId, groupId) {
-          if (connectionId !== id) throw new ChannelError('invalid_input');
-          if (groupId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(groupId))
-            throw new ChannelError('invalid_input');
-          return deps.storage.transaction(
-            context,
-            async (tx) =>
-              (
-                await tx.get<{ checkpoint: JsonValue }>(
-                  'channel_checkpoints',
-                  groupId === undefined ? checkpointId : groupKey(context, id, groupId),
-                )
-              )?.value.checkpoint ?? null,
-            { stream: 'events' },
-          );
-        },
-        async saveCheckpoint(connectionId, checkpoint, groupId, runSignal) {
-          if (connectionId !== id) throw new ChannelError('invalid_input');
-          if (groupId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(groupId))
-            throw new ChannelError('invalid_input');
-          const writeSignal = runSignal ? AbortSignal.any([signal, runSignal]) : signal;
-          writeSignal.throwIfAborted();
-          await deps.storage.transaction(
-            context,
-            async (tx) => {
-              writeSignal.throwIfAborted();
-              const recordId =
-                groupId === undefined ? checkpointId : groupKey(context, id, groupId);
-              const previous = await tx.get('channel_checkpoints', recordId);
-              writeSignal.throwIfAborted();
-              await tx.put('channel_checkpoints', {
-                id: recordId,
-                expectedRevision: previous?.revision ?? null,
-                value: { checkpoint },
-              });
-              writeSignal.throwIfAborted();
-            },
-            { stream: 'events' },
-          );
-        },
-      });
-      const activeEntry: Active = { ...entry, adapter };
-      entry = activeEntry;
-      active.set(identity, activeEntry);
-      await adapter.start(connection);
-      if (
-        deps.loadIngressKey &&
-        adapter.receive &&
-        adapter.capabilities().ingress.includes('webhook')
-      ) {
-        const secret = await deps.loadIngressKey(context, id);
-        signal.throwIfAborted();
-        if (!secret || ingress.has(secret)) throw new ChannelError('unavailable');
-        activeEntry.ingressKey = secret;
-        ingress.set(secret, activeEntry);
-        abort.signal.addEventListener('abort', () => ingress.delete(secret), { once: true });
-      }
-      if (entry.connection.lastError === 'unauthorized') throw new ChannelError('unauthorized');
-      signal.throwIfAborted();
-      entry.connection = { ...entry.connection, state: 'connected' };
-      await save(context, entry.connection);
-      if (entry.connection.lastError === 'unauthorized') throw new ChannelError('unauthorized');
-      return entry.connection;
-    } catch (error) {
-      abort.abort();
-      await adapter?.stop(id);
-      await Promise.allSettled([...entry.calls]);
-      active.delete(identity);
-      const code =
-        entry.connection.lastError === 'unauthorized'
-          ? 'unauthorized'
-          : error instanceof ChannelError
-            ? error.code
-            : 'unavailable';
-      if (initialIdentity) throw new ChannelError(code);
-      await save(context, {
-        ...connection,
-        state: code === 'unauthorized' ? 'reauthorization_required' : 'disconnected',
-        lastError: code,
-        ...(code === 'insufficient_scope' &&
-        error instanceof ChannelError &&
-        error.missingPermissionSources?.length
-          ? { missingPermissionSources: error.missingPermissionSources }
-          : {}),
-      });
-      if (code === 'unavailable' && registrations.get(id)?.enabledByDefault)
-        scheduleConnectionRetry(context, id, retry ? Math.min(retry.delayMs * 2, 120_000) : 15_000);
-      throw new ChannelError(code);
-    }
-  }
   function bind(
     context: RequestContext,
     pluginId: string,
@@ -1355,8 +1168,200 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
         }
       });
     },
-    connect: (context: RequestContext, id: string, options: ConnectionStart = {}) =>
-      serial(context, id, () => connectLocked(context, id, options)),
+    connect: (
+      context: RequestContext,
+      id: string,
+      { retry, startSignal, initialIdentity }: ConnectionStart = {},
+    ) =>
+      serial(context, id, async () => {
+        const identity = key(context, id);
+        if (closed || startSignal?.aborted || (retry && connectionRetries.get(identity) !== retry))
+          throw new ChannelError('not_connected');
+        cancelConnectionRetry(identity);
+        const plugin = registrations.get(id)?.plugin;
+        if (!plugin || !permitted(context, id)) throw new ChannelError('invalid_input');
+        const previous = active.get(identity);
+        if (previous?.connection.state === 'connected') {
+          await previous.adapter.refreshAccounts?.();
+          return previous.connection;
+        }
+        if (previous) {
+          previous.abort.abort();
+          await Promise.allSettled([...previous.calls]);
+          await previous.adapter.stop(id);
+          active.delete(identity);
+        }
+        const abort = new AbortController();
+        const signal = AbortSignal.any(
+          startSignal
+            ? [abort.signal, lifetime.signal, startSignal]
+            : [abort.signal, lifetime.signal],
+        );
+        const starting: ChannelConnection = {
+          connectionId: id,
+          pluginId: plugin.manifest.id,
+          applicationId: registrations.get(id)?.applicationId ?? plugin.manifest.id,
+          state: 'connecting',
+        };
+        // A newly created channel becomes durable only once its receiver is ready.
+        const connection = initialIdentity
+          ? { ...starting, identity: initialIdentity }
+          : await save(context, starting);
+        const checkpointId = localId(context, id);
+        let adapter: ChannelAdapter | undefined;
+        const ownedEvent = (value: Event): Event => {
+          signal.throwIfAborted();
+          const event = EventSchema.parse(value);
+          if (event.target) throw new ChannelError('invalid_input');
+          return {
+            ...event,
+            request_id: `${id}:${event.request_id}`,
+            client: {
+              ...event.client,
+              detail: {
+                ...event.client.detail,
+                ...(entry.connection.identity ? { app_name: entry.connection.identity.name } : {}),
+                connection_id: id,
+                plugin_id: plugin.manifest.id,
+              },
+            },
+          };
+        };
+        let entry: Omit<Active, 'adapter'> = {
+          owner: context,
+          connection,
+          abort,
+          calls: new Set(),
+          syncs: new Map(),
+          statuses: new Map(),
+        };
+        try {
+          const background = await backgroundStatus(context, id);
+          for (const status of await pollingStatuses(context, id)) {
+            if (!status.endedAt) {
+              if (status.state === 'running') status.error = 'interrupted';
+              status.state = 'failed';
+              status.error ??= 'interrupted';
+              status.endedAt = new Date().toISOString();
+              status.lastFailure = {
+                runId: status.runId,
+                phase: status.phase,
+                at: status.endedAt,
+                error: status.error,
+              };
+              log.warn('channel.sync.interrupted', { connectionId: id, ...status.lastFailure });
+              persistStatus(context, id, status);
+            }
+            entry.statuses.set(status.groupId, status);
+          }
+          adapter = await plugin.create({
+            config: deps.registry?.policy(plugin.manifest.id)?.config ?? {},
+            request: context,
+            signal,
+            reportSyncStatus: (status, kind = 'background') => {
+              if (kind === 'poll') reportPoll(context, id, entry, status);
+              else reportBackground(context, id, background, status);
+            },
+            async publish(value) {
+              return deps.ingest(context, ownedEvent(value));
+            },
+            async publishBatch(values) {
+              return deps.ingestBatch(context, values.map(ownedEvent));
+            },
+            async loadCheckpoint(connectionId, groupId) {
+              if (connectionId !== id) throw new ChannelError('invalid_input');
+              if (groupId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(groupId))
+                throw new ChannelError('invalid_input');
+              return deps.storage.transaction(
+                context,
+                async (tx) =>
+                  (
+                    await tx.get<{ checkpoint: JsonValue }>(
+                      'channel_checkpoints',
+                      groupId === undefined ? checkpointId : groupKey(context, id, groupId),
+                    )
+                  )?.value.checkpoint ?? null,
+                { stream: 'events' },
+              );
+            },
+            async saveCheckpoint(connectionId, checkpoint, groupId, runSignal) {
+              if (connectionId !== id) throw new ChannelError('invalid_input');
+              if (groupId !== undefined && !/^[a-zA-Z0-9_-]{1,100}$/.test(groupId))
+                throw new ChannelError('invalid_input');
+              const writeSignal = runSignal ? AbortSignal.any([signal, runSignal]) : signal;
+              writeSignal.throwIfAborted();
+              await deps.storage.transaction(
+                context,
+                async (tx) => {
+                  writeSignal.throwIfAborted();
+                  const recordId =
+                    groupId === undefined ? checkpointId : groupKey(context, id, groupId);
+                  const previous = await tx.get('channel_checkpoints', recordId);
+                  writeSignal.throwIfAborted();
+                  await tx.put('channel_checkpoints', {
+                    id: recordId,
+                    expectedRevision: previous?.revision ?? null,
+                    value: { checkpoint },
+                  });
+                  writeSignal.throwIfAborted();
+                },
+                { stream: 'events' },
+              );
+            },
+          });
+          const activeEntry: Active = { ...entry, adapter };
+          entry = activeEntry;
+          active.set(identity, activeEntry);
+          await adapter.start(connection);
+          if (
+            deps.loadIngressKey &&
+            adapter.receive &&
+            adapter.capabilities().ingress.includes('webhook')
+          ) {
+            const secret = await deps.loadIngressKey(context, id);
+            signal.throwIfAborted();
+            if (!secret || ingress.has(secret)) throw new ChannelError('unavailable');
+            activeEntry.ingressKey = secret;
+            ingress.set(secret, activeEntry);
+            abort.signal.addEventListener('abort', () => ingress.delete(secret), { once: true });
+          }
+          if (entry.connection.lastError === 'unauthorized') throw new ChannelError('unauthorized');
+          signal.throwIfAborted();
+          entry.connection = { ...entry.connection, state: 'connected' };
+          await save(context, entry.connection);
+          if (entry.connection.lastError === 'unauthorized') throw new ChannelError('unauthorized');
+          return entry.connection;
+        } catch (error) {
+          abort.abort();
+          await adapter?.stop(id);
+          await Promise.allSettled([...entry.calls]);
+          active.delete(identity);
+          const code =
+            entry.connection.lastError === 'unauthorized'
+              ? 'unauthorized'
+              : error instanceof ChannelError
+                ? error.code
+                : 'unavailable';
+          if (initialIdentity) throw new ChannelError(code);
+          await save(context, {
+            ...connection,
+            state: code === 'unauthorized' ? 'reauthorization_required' : 'disconnected',
+            lastError: code,
+            ...(code === 'insufficient_scope' &&
+            error instanceof ChannelError &&
+            error.missingPermissionSources?.length
+              ? { missingPermissionSources: error.missingPermissionSources }
+              : {}),
+          });
+          if (code === 'unavailable' && registrations.get(id)?.enabledByDefault)
+            scheduleConnectionRetry(
+              context,
+              id,
+              retry ? Math.min(retry.delayMs * 2, 120_000) : 15_000,
+            );
+          throw new ChannelError(code);
+        }
+      }),
     async disconnect(context, id) {
       const identity = key(context, id);
       for (const [attempt, owner] of startingConnections) {
@@ -1500,90 +1505,57 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
       }),
     async restore(context) {
       await loadBindings(context);
-      await Promise.all(
-        [...registrations.values()].map(async (registration) => {
-          const id = registration.connectionId;
+      for (const registration of registrations.values()) {
+        const id = registration.connectionId;
+        if (!permitted(context, id)) continue;
+        const saved = await deps.storage.transaction(context, (tx) =>
+          tx.get<ChannelConnection & { presentation?: ChannelPresentation }>(
+            'connections',
+            localId(context, id),
+          ),
+        );
+        const deployment = deployments.get(registration.plugin.manifest.id);
+        if (
+          saved &&
+          registration.applicationId &&
+          deployment &&
+          !deployment.registration &&
+          (!saved.value.presentation ||
+            (!saved.value.presentation.logo &&
+              saved.value.presentation.name === registration.applicationId &&
+              !saved.value.presentation.description))
+        ) {
           try {
-            if (closed || !permitted(context, id)) return;
-            const initial = await deps.storage.transaction(context, (tx) =>
-              tx.get<ChannelConnection & { presentation?: ChannelPresentation }>(
-                'connections',
-                localId(context, id),
-              ),
-            );
-            if (closed) return;
-            let prefetchedPresentation: ChannelPresentation | undefined;
-            const deployment = deployments.get(registration.plugin.manifest.id);
-            if (
-              initial &&
-              registration.applicationId &&
-              deployment &&
-              !deployment.registration &&
-              (!initial.value.presentation ||
-                (!initial.value.presentation.logo &&
-                  initial.value.presentation.name === registration.applicationId &&
-                  !initial.value.presentation.description))
-            ) {
-              try {
-                const page = await deployment.applications(context, {
-                  applicationId: registration.applicationId,
-                });
-                if (closed) return;
-                const app = page.applications.find(
-                  (a) =>
-                    a.applicationId === registration.applicationId &&
-                    a.pluginId === deployment.manifest.id,
-                );
-                if (app) prefetchedPresentation = app.presentation;
-              } catch {
-                log.warn('channel.presentation.unavailable', { connectionId: id });
-              }
-            }
-            if (closed) return;
-            await serial(context, id, async () => {
-              const currentRegistration = registrations.get(id);
-              if (closed || !currentRegistration || !permitted(context, id)) return;
-              const current = await deps.storage.transaction(context, (tx) =>
-                tx.get<ChannelConnection & { presentation?: ChannelPresentation }>(
-                  'connections',
-                  localId(context, id),
-                ),
-              );
-              if (closed) return;
-              if (prefetchedPresentation && current) {
-                currentRegistration.plugin = {
-                  ...currentRegistration.plugin,
-                  presentation: prefetchedPresentation,
-                };
-                await save(context, current.value);
-              }
-              if (closed) return;
-              const identity = key(context, id);
-              if (active.get(identity)?.connection.state === 'connected') return;
-              if (
-                current?.value.state === 'connected' ||
-                current?.value.state === 'connecting' ||
-                (currentRegistration.enabledByDefault &&
-                  (!current ||
-                    (current.value.state === 'disconnected' &&
-                      current.value.lastError === 'unavailable')))
-              ) {
-                const attempt = new AbortController();
-                startingConnections.set(attempt, { identity });
-                try {
-                  await connectLocked(context, id, { startSignal: attempt.signal });
-                } catch {
-                  /* connect persists a safe diagnostic; one failed source must not disable others. */
-                } finally {
-                  startingConnections.delete(attempt);
-                }
-              }
+            const page = await deployment.applications(context, {
+              applicationId: registration.applicationId,
             });
+            const app = page.applications.find(
+              (a) =>
+                a.applicationId === registration.applicationId &&
+                a.pluginId === deployment.manifest.id,
+            );
+            if (app) {
+              registration.plugin = { ...registration.plugin, presentation: app.presentation };
+              await save(context, saved.value);
+            }
           } catch {
-            log.warn('channel.restore.failed', { connectionId: id });
+            log.warn('channel.presentation.unavailable', { connectionId: id });
           }
-        }),
-      );
+        }
+        if (
+          saved?.value.state === 'connected' ||
+          saved?.value.state === 'connecting' ||
+          (registration.enabledByDefault &&
+            (!saved ||
+              (saved.value.state === 'disconnected' && saved.value.lastError === 'unavailable')))
+        ) {
+          try {
+            await host.connect(context, id);
+          } catch {
+            /* connect persists a safe diagnostic; one failed source must not disable others. */
+          }
+        }
+      }
     },
     async close() {
       closed = true;

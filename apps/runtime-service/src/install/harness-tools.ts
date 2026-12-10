@@ -234,9 +234,8 @@ export async function probeHarnessVersion(entry: Entry) {
   }
 }
 
-export async function probeHarness(kind: InstallKind, entry: Entry, signal?: AbortSignal) {
+export async function probeHarness(kind: InstallKind, entry: Entry) {
   try {
-    if (signal?.aborted) return;
     if (kind === 'pi' || kind === 'dsh' || kind === 'antigravity') {
       return await withPrivateTempDirectory(async (cwd) => {
         const env = installEnvironment(cwd);
@@ -262,19 +261,16 @@ export async function probeHarness(kind: InstallKind, entry: Entry, signal?: Abo
     }
     if (kind === 'codex') return await usableCodexVersion(entry.command);
     return await withPrivateTempDirectory(async (home) => {
-      if (signal?.aborted) return;
       const options = {
         env: installEnvironment(home),
         cwd: home,
         timeout: 15000,
         windowsHide: true,
-        ...(signal ? { signal } : {}),
       };
       const result = await exec(entry.command, [...entry.args, '--version'], {
         ...options,
         maxBuffer: 65536,
       });
-      if (signal?.aborted) return;
       const version = /\b\d+\.\d+\.\d+(?:[-+][\w.-]+)?\b/.exec(result.stdout)?.[0];
       if (!version) return;
       {
@@ -340,7 +336,7 @@ export function createHarnessInstallations(
   }
   const tools = join(directory, 'harnesses', 'tools');
   const root = (kind: ManagedInstallKind) => join(tools, kind + '-' + versions[kind] + '-managed');
-  async function* candidates(kind: InstallKind, signal?: AbortSignal): AsyncGenerator<Entry> {
+  async function* candidates(kind: InstallKind): AsyncGenerator<Entry> {
     if (kind === 'codex') {
       const saved = await selection();
       if (saved.selected && isAbsolute(saved.selected)) yield direct(saved.selected);
@@ -404,12 +400,10 @@ export function createHarnessInstallations(
     }
     if (process.platform === 'darwin') {
       for (const binaryName of binaryNames) {
-        if (signal?.aborted) return;
         const shell = await exec('/bin/zsh', ['-lic', 'command -v ' + binaryName], {
           env: installEnvironment(home),
           timeout: 5000,
           maxBuffer: 16384,
-          ...(signal ? { signal } : {}),
         }).catch(() => undefined);
         const path = shell?.stdout.trim().split('\n').at(-1);
         if (path && isAbsolute(path) && basename(path) === binaryName) yield direct(path);
@@ -427,8 +421,7 @@ export function createHarnessInstallations(
   }
   // Discovery and the Codex detail request can overlap. Share each live CLI probe.
   const probes = new Map<string, Promise<string | null | undefined>>();
-  function probe(kind: InstallKind, entry: Entry, signal?: AbortSignal) {
-    if (signal) return probeHarness(kind, entry, signal);
+  function probe(kind: InstallKind, entry: Entry) {
     const key = JSON.stringify([kind, entry.command, entry.args]);
     const existing = probes.get(key);
     if (existing) return existing;
@@ -439,9 +432,8 @@ export function createHarnessInstallations(
   type Found = Entry & { version: string };
   let findingCodex: Promise<Found | undefined> | undefined;
   let inspectingCodex: Promise<Found | undefined> | undefined;
-  function discover(kind: InstallKind, versionOnly = false, signal?: AbortSignal) {
-    if (kind !== 'codex') return find(kind, versionOnly, signal);
-    if (signal) return find(kind, versionOnly, signal);
+  function discover(kind: InstallKind, versionOnly = false) {
+    if (kind !== 'codex') return find(kind, versionOnly);
     if (versionOnly)
       return (inspectingCodex ??= find(kind, true).finally(() => {
         inspectingCodex = undefined;
@@ -450,11 +442,10 @@ export function createHarnessInstallations(
       findingCodex = undefined;
     }));
   }
-  async function find(kind: InstallKind, versionOnly = false, signal?: AbortSignal) {
-    if (!selectedHarnesses().includes(kind) || signal?.aborted) return;
+  async function find(kind: InstallKind, versionOnly = false) {
+    if (!selectedHarnesses().includes(kind)) return;
     const seen = new Set<string>();
-    for await (const entry of candidates(kind, signal)) {
-      if (signal?.aborted) return;
+    for await (const entry of candidates(kind)) {
       const key = JSON.stringify(entry);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -463,14 +454,12 @@ export function createHarnessInstallations(
         (entry.args[0] && !(await isLocalRegularFile(entry.args[0])))
       )
         continue;
-      if (signal?.aborted) return;
       const version =
         versionOnly && kind !== 'antigravity' && kind !== 'dsh'
           ? kind === 'codex'
             ? await versionForStatus(entry.command)
             : await probeHarnessVersion(entry)
-          : await probe(kind, entry, signal);
-      if (signal?.aborted) return;
+          : await probe(kind, entry);
       if (version) {
         if (kind === 'codex' && (await selection()).lastVerified !== entry.command) {
           await updatePrivateTextFile(selectionFile, (current) =>

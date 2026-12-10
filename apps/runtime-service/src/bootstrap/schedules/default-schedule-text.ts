@@ -102,18 +102,14 @@ export async function localizeDefaultSchedule(
   locale: DisplayLanguage,
   goal?: GoalScope,
   originalInstruction?: string,
-  signal?: AbortSignal,
 ) {
-  if (signal?.aborted) return;
   try {
     const plan = await scheduler.get(context, scheduleId);
-    if (signal?.aborted) return;
     if (plan.source.goalId !== goal?.goalId || (plan.state !== 'active' && plan.state !== 'paused'))
       return;
     const render = (language: DisplayLanguage) =>
       defaultScheduleText(kind, language, plan.source.conversationId, goal, plan.timezone);
     const next = await render(locale);
-    if (signal?.aborted) return;
     if (plan.instruction === next) return;
     if (
       plan.instruction !== originalInstruction &&
@@ -124,7 +120,6 @@ export async function localizeDefaultSchedule(
       )
     )
       return;
-    if (signal?.aborted) return;
     await scheduler.update(context, scheduleId, plan.version, { instruction: next });
   } catch (error) {
     if (

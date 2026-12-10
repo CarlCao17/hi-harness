@@ -53,7 +53,6 @@ export function createDefaultSchedules(deps: {
   storage: StorageService;
   scheduler: SchedulerService;
   conversations: Pick<ConversationService, 'main'>;
-  signal?: AbortSignal;
 }) {
   const initialized = new Map<string, { locale: DisplayLanguage; work: Promise<void> }>();
   async function ensure(
@@ -63,11 +62,9 @@ export function createDefaultSchedules(deps: {
     canCreate: boolean,
     locale: DisplayLanguage,
   ) {
-    if (deps.signal?.aborted) return;
     const id = recordId(context, kind);
     const daily = kind === 'dataQuality' || kind === 'communicationReview';
     const instruction = await defaultScheduleText(kind, locale, conversationId);
-    if (deps.signal?.aborted) return;
     let record = await deps.storage.transaction(context, async (tx) => {
       const previous = await tx.get<DefaultSchedule>(collection, id);
       if (previous) return previous.value;
@@ -96,10 +93,9 @@ export function createDefaultSchedules(deps: {
       await tx.put(collection, { id, expectedRevision: null, value });
       return value;
     });
-    if (!record || deps.signal?.aborted) return;
+    if (!record) return;
     if (!record.scheduleId && !canCreate) return;
     const save = async () => {
-      if (deps.signal?.aborted) return;
       await deps.storage.transaction(context, async (tx) => {
         const current = (await tx.get<DefaultSchedule>(collection, id))!;
         await tx.put(collection, { id, expectedRevision: current.revision, value: record! });
@@ -124,31 +120,25 @@ export function createDefaultSchedules(deps: {
           throw error;
         record.input.rule = { kind: 'once', at: new Date(Date.now() + 1000).toISOString() };
         await save();
-        if (deps.signal?.aborted) return;
         schedule = await deps.scheduler.create(context, {
           ...record.input,
           target: { type: 'decision' },
         });
       }
-      if (deps.signal?.aborted) return;
       record.scheduleId = schedule.scheduleId;
       await save();
     }
-    if (deps.signal?.aborted) return;
     if (kind === 'dataQuality' && !record.localTimezone) {
       const migrated = await migrateDefaultTimezone(
         deps.scheduler,
         context,
         record.scheduleId,
         kind,
-        undefined,
-        deps.signal,
       );
-      if (migrated === false || deps.signal?.aborted) return;
+      if (migrated === false) return;
       record.localTimezone = true;
       await save();
     }
-    if (deps.signal?.aborted) return;
     await localizeDefaultSchedule(
       deps.scheduler,
       context,
@@ -157,27 +147,23 @@ export function createDefaultSchedules(deps: {
       locale,
       undefined,
       record.input.instruction,
-      deps.signal,
     );
   }
   async function retireSelfCheck(context: RequestContext) {
-    if (deps.signal?.aborted) return;
     const id = recordId(context, 'selfCheck');
     const row = await deps.storage.transaction(context, (tx) =>
       tx.get<DefaultSchedule>(collection, id),
     );
-    if (!row || deps.signal?.aborted) return;
+    if (!row) return;
     try {
       const schedule = row.value.scheduleId
         ? await deps.scheduler.get(context, row.value.scheduleId)
         : await deps.scheduler.findByOperationId(context, row.value.input.operationId);
-      if (deps.signal?.aborted) return;
       if (schedule?.state === 'active' || schedule?.state === 'paused')
         await deps.scheduler.cancel(context, schedule.scheduleId, schedule.version);
     } catch (error) {
       if (!(error instanceof ApplicationError) || error.code !== 'not_found') throw error;
     }
-    if (deps.signal?.aborted) return;
     await deps.storage.transaction(context, (tx) => tx.delete(collection, id));
   }
   return async (
@@ -186,21 +172,15 @@ export function createDefaultSchedules(deps: {
     canMaintain = false,
     locale: DisplayLanguage = 'en',
   ) => {
-    if (deps.signal?.aborted) return;
     const key = JSON.stringify([dataScopeKey(context.scope), context.principalId]);
     const existing = initialized.get(key);
     if (existing?.locale === locale) return existing.work;
     const work = (async () => {
       await existing?.work;
-      if (deps.signal?.aborted) return;
       await retireSelfCheck(context);
-      if (deps.signal?.aborted) return;
       const main = await deps.conversations.main(context);
-      if (deps.signal?.aborted) return;
       await ensure(context, 'dataQuality', main.conversationId, canMaintain, locale);
-      if (deps.signal?.aborted) return;
       await ensure(context, 'communicationReview', main.conversationId, canMaintain, locale);
-      if (deps.signal?.aborted) return;
       await ensure(context, 'welcome', main.conversationId, canCreate, locale);
     })();
     initialized.set(key, { locale, work });

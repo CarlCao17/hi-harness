@@ -146,9 +146,6 @@ async function main(
         }
       }
       monitoring?.close();
-      // Abort in-flight harness restores/connects (and kill only still-starting children) while
-      // leaving already-running daemons alive until service.stop() drains active turns.
-      harnesses?.beginClose();
       try {
         await service!.stop();
       } finally {
@@ -325,7 +322,6 @@ async function main(
         ...(file.startup?.ignoreUnknownIngestionChannels && {
           ignoreUnknownIngestionChannels: true,
         }),
-        deferBackgroundResume: supervised,
         harnessInstallations: installations,
         connectManagedHarness: harnesses.connect,
         ...dependencies,
