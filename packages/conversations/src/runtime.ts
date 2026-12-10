@@ -2235,11 +2235,11 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
       }
       return (await snapshot(context, bound.conversationId))!;
     },
-    async models(context, profileId) {
+    async models(context, profileId, signal) {
       profile(context, profileId);
       if (!options.runtimes.models)
         throw new ApplicationError('invalid_request', 'Model discovery is unavailable');
-      return options.runtimes.models(context, profileId);
+      return options.runtimes.models(context, profileId, signal);
     },
     selectRuntime: (context, id, input) =>
       choose(context, id, input.profileId, input.model, input.permission),

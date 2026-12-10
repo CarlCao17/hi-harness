@@ -215,6 +215,7 @@ export function createConversationService(deps: ConversationDependencies): Conve
   const titleShutdown = new AbortController();
   let stopping = false;
   let dispatchPaused = false;
+  let startupHold: ((context: RequestContext) => boolean) | undefined;
   const cursor = (state: ConversationRows) =>
     state.control.value.streamId + ':' + state.control.value.cursor;
   function observeQuery(context: RequestContext, message: MessageView, trigger?: RunTrigger) {
@@ -1356,6 +1357,7 @@ export function createConversationService(deps: ConversationDependencies): Conve
   function tick() {
     if (closed || stopping || dispatchPaused) return;
     for (const context of contexts.values()) {
+      if (startupHold?.(context)) continue;
       const queued = pending.get(key(context));
       const due = Object.entries(queued?.expires ?? {})
         .filter(([, at]) => Date.now() >= at)
@@ -1935,7 +1937,12 @@ export function createConversationService(deps: ConversationDependencies): Conve
         await change(state, { type: 'conversation.created', conversation: view });
       });
     },
-    async upgradeModels(context, upgrade, resolve) {
+    async upgradeModels(context, upgrade, resolve, signal) {
+      const assertNotAborted = () => {
+        if (signal?.aborted)
+          throw new ApplicationError('unavailable', 'Conversation model upgrade aborted');
+      };
+      assertNotAborted();
       const collection = 'conversation-model-upgrades';
       const candidates = await read(context, async (state) => {
         if (await state.tx.get(collection, upgrade.id)) return;
@@ -1956,6 +1963,7 @@ export function createConversationService(deps: ConversationDependencies): Conve
         return matches;
       });
       if (!candidates) return;
+      assertNotAborted();
 
       // Catalog discovery can do I/O. Recheck each selection at commit time in case it changed.
       const profiles = new Set([...candidates.values()].map(({ profileId }) => profileId));
@@ -1964,7 +1972,9 @@ export function createConversationService(deps: ConversationDependencies): Conve
           [...profiles].map(async (profileId) => [profileId, await resolve(profileId)] as const),
         ),
       );
+      assertNotAborted();
       await transaction(context, async (state) => {
+        assertNotAborted();
         if (await state.tx.get(collection, upgrade.id)) return;
         const views = candidates.size ? await state.views() : [];
         const main = views.find((view) => !view.purpose || view.purpose === 'main');
@@ -3106,6 +3116,10 @@ export function createConversationService(deps: ConversationDependencies): Conve
       await read(context, () => undefined);
       await deliverReplyFallbacks(context);
       wake(context);
+    },
+    setStartupHold(hold) {
+      startupHold = hold;
+      tick();
     },
     async tryPauseDispatch(isIdle) {
       if (closed || stopping || dispatchPaused || !isIdle()) return false;
