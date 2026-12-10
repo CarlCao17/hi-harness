@@ -344,7 +344,7 @@ export function mediaModelForm(definition: MediaModelFormDefinition): PluginUiMo
       }
       const reusableKey = () =>
         Boolean(current?.hasApiKey && url.value.trim() === current.baseUrl && !key.value.trim());
-      function fillModels(ids: readonly string[], selected: string) {
+      function fillModels(ids: readonly string[], selected: string, restoreSavedRealtime = false) {
         const splitTranscription = definition.kind === 'asr' && officialOpenAi();
         const mainIds = splitTranscription
           ? ids.filter((id) => !/^gpt-live-transcribe(?:-|$)/.test(id))
@@ -355,6 +355,10 @@ export function mediaModelForm(definition: MediaModelFormDefinition): PluginUiMo
         if (realtimeChoice && splitTranscription) {
           const realtimeIds = ids.filter((id) => /^gpt-live-transcribe(?:-|$)/.test(id));
           const selectedRealtime = realtimeModel?.value || current?.realtimeModel || '';
+          // Cached discovery may predate realtime model support. Only fresh discovery
+          // should replace an existing selection that is absent from that cache.
+          if (restoreSavedRealtime && selectedRealtime && !realtimeIds.includes(selectedRealtime))
+            realtimeIds.unshift(selectedRealtime);
           realtimeChoice.replaceChildren(
             new Option(t.select, ''),
             ...realtimeIds.map((id) => new Option(id, id)),
@@ -367,7 +371,11 @@ export function mediaModelForm(definition: MediaModelFormDefinition): PluginUiMo
       }
       function restoreModels() {
         if (!current || !reusableKey()) return;
-        fillModels(current.models ?? (current.verified ? [current.model] : []), current.model);
+        fillModels(
+          current.models ?? (current.verified ? [current.model] : []),
+          current.model,
+          true,
+        );
         verified = Boolean(current.verified || current.models?.length);
       }
       reload.onclick = async () => {
