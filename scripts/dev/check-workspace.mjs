@@ -165,6 +165,8 @@ for (const { directory, manifest } of workspaces) {
           'packages/harness-driver-pi/src/adapters/pi-tool-output.ts',
           'packages/harness-driver-codex/src/adapters/codex.ts',
           'packages/harness-driver-codex/src/adapters/codex-desktop-projects.ts',
+          'packages/harness-driver-dsh/src/history-summaries.ts',
+          'packages/harness-driver-dsh/src/history-transcript.ts',
         ].some((file) => filename === path.resolve(root, file));
         assert.ok(
           label === '@hh/fs' || harnessFile,

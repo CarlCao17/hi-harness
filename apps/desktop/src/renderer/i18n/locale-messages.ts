@@ -898,13 +898,6 @@ export const zhCN = {
   'settings.harnessSettings.dshRemoteGuidance':
     '请在主机 {host} 上以用户 {user} 运行 {command} 配置模型提供方与凭据，然后点击“重新检测”。',
   'settings.harnessSettings.dshConfigHome': '配置目录：{home}',
-  'settings.harnessSettings.historySessionsHeading': '已有会话',
-  'settings.harnessSettings.historySessionsSummaryOnly':
-    '仅显示此配置下的只读会话摘要。继续会话会沿用原原生会话，不会导入此前的完整聊天记录。',
-  'settings.harnessSettings.historySessionsEmpty': '未找到已有会话。',
-  'settings.harnessSettings.historySessionsLoadMore': '加载更多',
-  'settings.harnessSettings.historySessionsResume': '继续会话',
-  'settings.harnessSettings.historySessionsLoadFailed': '无法加载已有会话列表。',
   'settings.harnessSettings.checkingForCodexUpdates': '正在检查 Codex 更新…',
   'settings.harnessSettings.downloadingCodexCli': '正在下载 Codex CLI',
   'settings.harnessSettings.verifyingDownload': '正在校验下载文件…',
@@ -3966,13 +3959,6 @@ export const en = {
   'settings.harnessSettings.dshRemoteGuidance':
     'Configure provider and credentials on host {host} as {user} by running {command}, then select Check again.',
   'settings.harnessSettings.dshConfigHome': 'Configuration directory: {home}',
-  'settings.harnessSettings.historySessionsHeading': 'Existing sessions',
-  'settings.harnessSettings.historySessionsSummaryOnly':
-    'Lists read-only session summaries for this profile. Resuming continues the native session without importing earlier transcript messages.',
-  'settings.harnessSettings.historySessionsEmpty': 'No existing sessions found.',
-  'settings.harnessSettings.historySessionsLoadMore': 'Load more',
-  'settings.harnessSettings.historySessionsResume': 'Resume',
-  'settings.harnessSettings.historySessionsLoadFailed': 'Could not load existing sessions.',
   'settings.harnessSettings.checkingForCodexUpdates': 'Checking for Codex updates…',
   'settings.harnessSettings.downloadingCodexCli': 'Downloading Codex CLI',
   'settings.harnessSettings.verifyingDownload': 'Verifying download…',

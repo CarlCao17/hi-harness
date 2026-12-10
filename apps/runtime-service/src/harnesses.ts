@@ -5,6 +5,7 @@ import { isHhHistory, isRuntimeKind, dataScopeKey } from '@hh/contracts';
 import { createHarness, harnessModelProtocols, type Harness } from '@hh/harness-adapter';
 import {
   createRuntimeHost as createHost,
+  dshReferences,
   type RuntimeProfileConfiguration as HostProfile,
 } from '@hh/runtime';
 import { startCodexNativeTiming, createLogger } from '@hh/observability';
@@ -148,7 +149,28 @@ function configureRuntimeProfile(
               }),
           },
         }
-      : {}),
+      : configured.kind === 'dsh' && profile.historySidechat === true
+        ? {
+            referenceSource: {
+              searchable: true,
+              id: 'dsh:' + profile.profileId,
+              profileId: profile.profileId,
+              label: 'DeepSeek Harness',
+              iconUrl: '/source-deepseek.svg',
+              open: async () => {
+                const { entryIdentity: _identity, ...resolved } = await entry(
+                  'dsh',
+                  configured.options,
+                );
+                return createHarness('dsh', {
+                  ...configured.options,
+                  ...resolved,
+                });
+              },
+              provider: (resource) => dshReferences(profile.profileId, resource),
+            },
+          }
+        : {}),
     ...(configured.kind === 'pi' ? { defaultPermission: 'ask' as const } : {}),
     ...(configured.kind === 'antigravity' ? { defaultPermission: 'auto' as const } : {}),
     ...(configured.kind === 'codex' &&

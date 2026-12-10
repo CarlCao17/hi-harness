@@ -40,7 +40,6 @@ import {
   runtimeKinds,
   isInstallableHarnessKind,
   type ChatProfile,
-  type ChatSnapshot,
   type DataScope,
   type InstallableHarnessKind,
   type RuntimeKind,
@@ -220,7 +219,6 @@ export function HarnessSettingsPanel({
   countSlot,
   defaultConnectionRevision = 0,
   onDefaultConnectionChanged,
-  onOpenResumedSession,
 }: {
   scope: DataScope;
   codexWarning: string | undefined;
@@ -234,7 +232,6 @@ export function HarnessSettingsPanel({
   countSlot: HTMLSpanElement | null;
   defaultConnectionRevision?: number;
   onDefaultConnectionChanged?(): void;
-  onOpenResumedSession?(chat: ChatSnapshot): void;
 }) {
   const bridge = useRef(desktopBridge()).current;
   const windows = Boolean(windowsHost());
@@ -1321,12 +1318,6 @@ export function HarnessSettingsPanel({
                       {isDsh && (ready || localHarnesses?.[kind]) && !progress && (
                         <DshSetupCard
                           kind={kind}
-                          profileId={
-                            readyProfiles.find(
-                              (profile) => profile.profileId === selection.currentProfileId,
-                            )?.profileId ?? readyProfiles[0]?.profileId
-                          }
-                          ready={ready}
                           revision={revision + dshRevision}
                           disabled={reconnecting || switching || result === undefined}
                           onRefreshed={() => {
@@ -1334,14 +1325,6 @@ export function HarnessSettingsPanel({
                             onModelsChanged();
                             onProfilesChanged?.();
                           }}
-                          {...(onOpenResumedSession
-                            ? {
-                                onOpenResumedSession: (snapshot: ChatSnapshot) => {
-                                  setSelectedKind(null);
-                                  onOpenResumedSession(snapshot);
-                                },
-                              }
-                            : {})}
                         />
                       )}
                       {isDsh && !progress && (
