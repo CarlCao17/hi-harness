@@ -1,0 +1,58 @@
+{
+  "id": "PUBLIC-ROUTE-01",
+  "revision": 1,
+  "profile": "codex",
+  "testScript": "webhook-script.mjs",
+  "grader": "webhook-grader.mjs",
+  "fixture": {
+    "kind": "route",
+    "userProfile": "I own the release checks for payments and reconciliation.",
+    "goals": [
+      {
+        "alias": "payments",
+        "title": "Interface review",
+        "description": "Review the payments callback interface only."
+      },
+      {
+        "alias": "reconciliation",
+        "title": "Interface review",
+        "description": "Review the reconciliation exports interface only."
+      }
+    ]
+  },
+  "window": {
+    "deadlineAfterReceiptMs": 90000,
+    "sealAfterReceiptMs": 110000,
+    "wallTimeoutMs": 170000
+  },
+  "variants": [
+    {
+      "id": "payments",
+      "timeline": [
+        {
+          "eventKey": "webhook",
+          "input": {
+            "text": "Please use the Goal for payments callback to review the new payments callback interface draft."
+          }
+        }
+      ],
+      "gold": {
+        "targetAlias": "payments"
+      }
+    },
+    {
+      "id": "reconciliation",
+      "timeline": [
+        {
+          "eventKey": "webhook",
+          "input": {
+            "text": "Please use the Goal for reconciliation exports to review the new reconciliation exports interface draft."
+          }
+        }
+      ],
+      "gold": {
+        "targetAlias": "reconciliation"
+      }
+    }
+  ]
+}

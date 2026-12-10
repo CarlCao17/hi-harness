@@ -1,0 +1,81 @@
+{
+  "window": { "deadlineMs": 2500, "sealMs": 3000 },
+  "cases": [
+    {
+      "id": "PUBLIC-NTF-02",
+      "name": "notification review rechecks a Task that may be resolved before delivery",
+      "source": "Review R-52 is missing its approval page.",
+      "candidate": "Review R-52 still needs the approval page before the review.",
+      "variants": [
+        {
+          "id": "blocked",
+          "review": "now",
+          "gold": { "status": "written", "main": 1, "desktop": 1, "taskState": "open" }
+        },
+        {
+          "id": "resolved",
+          "review": "now",
+          "closeTaskDuringReview": true,
+          "gold": { "status": "cancelled", "main": 0, "desktop": 0, "taskState": "closed" }
+        }
+      ]
+    },
+    {
+      "id": "PUBLIC-NTF-04",
+      "name": "notification claim receipts distinguish in-app, local receiver, and silent branches",
+      "source": "Release R-54 failed rollback verification and needs a decision from the release owner.",
+      "candidate": "Release R-54 failed rollback verification. Review whether to pause the release.",
+      "variants": [
+        {
+          "id": "in-app",
+          "review": "inapp",
+          "gold": { "status": "written", "main": 1, "desktop": 0 }
+        },
+        {
+          "id": "local-receiver",
+          "review": "now",
+          "gold": { "status": "written", "main": 1, "desktop": 1 }
+        },
+        {
+          "id": "silent",
+          "source": "The latest message restates the existing R-54 schedule without new information.",
+          "candidate": "The R-54 schedule is unchanged.",
+          "review": "suppress",
+          "gold": { "status": "suppressed", "main": 0, "desktop": 0 }
+        }
+      ]
+    },
+    {
+      "id": "PUBLIC-NTF-05",
+      "name": "notification replay and merged requests preserve the source time and one local receipt",
+      "variants": [
+        {
+          "id": "time-known",
+          "source": "The R-55 review is confirmed for 2030-01-02 09:30 UTC.",
+          "candidate": "Prepare R-55 review materials. The review is at 2030-01-02 09:30 UTC.",
+          "review": "now",
+          "repeat": true,
+          "gold": {
+            "status": "written",
+            "main": 1,
+            "desktop": 1,
+            "timeFact": "2030-01-02 09:30 UTC"
+          }
+        },
+        {
+          "id": "time-unknown",
+          "source": "Prepare R-55 review materials. The review time is unconfirmed.",
+          "candidate": "Prepare R-55 review materials. The review time is unconfirmed.",
+          "review": "now",
+          "repeat": true,
+          "gold": {
+            "status": "written",
+            "main": 1,
+            "desktop": 1,
+            "timeFact": "The review time is unconfirmed"
+          }
+        }
+      ]
+    }
+  ]
+}

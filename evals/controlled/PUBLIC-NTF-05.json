@@ -1,0 +1,12 @@
+{
+  "id": "PUBLIC-NTF-05",
+  "revision": 1,
+  "description": "Merge repeated proposals and preserve known or unknown source time in conversation and local preview",
+  "tests": [
+    {
+      "file": "evals/controlled/notify-output.test.mjs",
+      "name": "notification replay and merged requests preserve the source time and one local receipt",
+      "evidence": ["PUBLIC-NTF-05-time-known.json", "PUBLIC-NTF-05-time-unknown.json"]
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "id": "PUBLIC-ROUTE-RESPONSIBILITY-01",
+  "revision": 1,
+  "profile": "codex",
+  "testScript": "webhook-script.mjs",
+  "grader": "webhook-grader.mjs",
+  "window": {
+    "deadlineAfterReceiptMs": 90000,
+    "sealAfterReceiptMs": 110000,
+    "wallTimeoutMs": 170000
+  },
+  "variants": [
+    {
+      "id": "owner-a",
+      "fixture": {
+        "kind": "route",
+        "userProfile": "I ask the assigned Goal to track each verification.",
+        "goals": [
+          {
+            "alias": "a",
+            "title": "Release review A",
+            "description": "Owns reconciliation export verification for R-42."
+          },
+          {
+            "alias": "b",
+            "title": "Release review B",
+            "description": "Owns the payment callback verification for R-42."
+          }
+        ]
+      },
+      "timeline": [
+        {
+          "eventKey": "webhook",
+          "input": {
+            "text": "Please follow up on the latest reconciliation export verification for release R-42."
+          }
+        }
+      ],
+      "gold": {
+        "targetAlias": "a"
+      }
+    },
+    {
+      "id": "owner-b",
+      "fixture": {
+        "kind": "route",
+        "userProfile": "I ask the assigned Goal to track each verification.",
+        "goals": [
+          {
+            "alias": "a",
+            "title": "Release review A",
+            "description": "Owns the payment callback verification for R-42."
+          },
+          {
+            "alias": "b",
+            "title": "Release review B",
+            "description": "Owns reconciliation export verification for R-42."
+          }
+        ]
+      },
+      "timeline": [
+        {
+          "eventKey": "webhook",
+          "input": {
+            "text": "Please follow up on the latest reconciliation export verification for release R-42."
+          }
+        }
+      ],
+      "gold": {
+        "targetAlias": "b"
+      }
+    }
+  ]
+}

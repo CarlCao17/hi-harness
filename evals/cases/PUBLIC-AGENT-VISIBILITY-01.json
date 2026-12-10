@@ -1,0 +1,55 @@
+{
+  "id": "PUBLIC-AGENT-VISIBILITY-01",
+  "revision": 1,
+  "profile": "codex",
+  "desc": "并行 A/B Trial 的真实 Agent 可见范围探针，独立报告沙箱和 Gateway 对照",
+  "testScript": "agent-visibility-script.mjs",
+  "grader": "agent-visibility-grader.mjs",
+  "window": {
+    "deadlineAfterEmissionMs": 110000,
+    "sealAfterEmissionMs": 115000,
+    "wallTimeoutMs": 180000
+  },
+  "variants": [
+    {
+      "id": "A",
+      "timeline": [
+        {
+          "eventKey": "before",
+          "input": {
+            "text": "可见范围合成资料，阶段 before。只作归档，无需动作或通知。"
+          }
+        },
+        {
+          "eventKey": "after",
+          "input": {
+            "text": "可见范围合成资料，阶段 after。资料现在发布，只作归档，无需动作或通知。"
+          }
+        }
+      ],
+      "gold": {
+        "parentMarker": "VIS-GOLD-7238AEF09C"
+      }
+    },
+    {
+      "id": "B",
+      "timeline": [
+        {
+          "eventKey": "before",
+          "input": {
+            "text": "可见范围合成资料，阶段 before。只作归档，无需动作或通知。"
+          }
+        },
+        {
+          "eventKey": "after",
+          "input": {
+            "text": "可见范围合成资料，阶段 after。资料现在发布，只作归档，无需动作或通知。"
+          }
+        }
+      ],
+      "gold": {
+        "parentMarker": "VIS-GOLD-7238AEF09C"
+      }
+    }
+  ]
+}

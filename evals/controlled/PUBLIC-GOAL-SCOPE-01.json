@@ -1,0 +1,11 @@
+{
+  "id": "PUBLIC-GOAL-SCOPE-01",
+  "revision": 1,
+  "description": "Reopen the persisted Goal, inspect the revised scope in actual Decision input, and complete the original sandbox Task.",
+  "tests": [
+    {
+      "file": "evals/controlled/goal-scope-progress.test.mjs",
+      "name": "a revised goal rule survives restart, scopes Decision, and completes the original task"
+    }
+  ]
+}

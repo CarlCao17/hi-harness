@@ -1,0 +1,15 @@
+{
+  "id": "PUBLIC-GOAL-PROGRESS-01",
+  "revision": 1,
+  "description": "Join confirmed progress to its persisted Goal Turn and public Updates readback. An unresolved assignment must remain silent.",
+  "tests": [
+    {
+      "file": "evals/controlled/goal-scope-progress.test.mjs",
+      "name": "public goal updates reflect the assigned ownership case"
+    },
+    {
+      "file": "evals/controlled/goal-scope-progress.test.mjs",
+      "name": "public goal updates reflect the pending ownership case"
+    }
+  ]
+}

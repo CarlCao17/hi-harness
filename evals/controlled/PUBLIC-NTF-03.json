@@ -1,0 +1,12 @@
+{
+  "id": "PUBLIC-NTF-03",
+  "revision": 1,
+  "description": "Recheck a narrowed Goal grant before delivery and deliver exactly once only to the retained recipient",
+  "tests": [
+    {
+      "file": "evals/controlled/notify-scope.test.mjs",
+      "name": "a narrowed Goal grant blocks the old recipient and delivers to the retained recipient once",
+      "evidence": ["PUBLIC-NTF-03.json"]
+    }
+  ]
+}

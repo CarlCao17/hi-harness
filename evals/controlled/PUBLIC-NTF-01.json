@@ -1,0 +1,16 @@
+{
+  "id": "PUBLIC-NTF-01",
+  "revision": 1,
+  "description": "Controlled release handoff updates the original Task, cancels its old check, and conditionally delivers one local reminder",
+  "tests": [
+    {
+      "file": "evals/controlled/notify-handoff.test.mjs",
+      "name": "release handoff retains the Task and cancels its old check with one reminder or silence",
+      "evidence": [
+        "PUBLIC-NTF-01-retain-check.json",
+        "PUBLIC-NTF-01-notify.json",
+        "PUBLIC-NTF-01-silent.json"
+      ]
+    }
+  ]
+}

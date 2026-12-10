@@ -1,0 +1,12 @@
+{
+  "id": "PUBLIC-NTF-02",
+  "revision": 1,
+  "description": "An intervening Task resolution withdraws a stale reminder after notification review",
+  "tests": [
+    {
+      "file": "evals/controlled/notify-output.test.mjs",
+      "name": "notification review rechecks a Task that may be resolved before delivery",
+      "evidence": ["PUBLIC-NTF-02-blocked.json", "PUBLIC-NTF-02-resolved.json"]
+    }
+  ]
+}
