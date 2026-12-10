@@ -19,7 +19,6 @@ export interface RuntimeHost {
   models?(
     context: RequestContext,
     profileId: string,
-    signal?: AbortSignal,
   ): Promise<readonly import('@hh/contracts').RuntimeModel[]>;
   capabilities(context: RequestContext, profileId: string): Promise<RuntimeCapabilities>;
   acquire(

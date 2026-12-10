@@ -13,14 +13,11 @@ export async function migrateDefaultTimezone(
   scheduleId: string,
   kind: 'dataQuality' | 'checkin',
   goal?: { goalId: string; goalSessionId: string; workspace: string },
-  signal?: AbortSignal,
 ) {
-  if (signal?.aborted) return false;
   const timezone = hostTimezone();
   if (timezone === 'Asia/Shanghai') return true;
   try {
     const plan = await scheduler.get(context, scheduleId);
-    if (signal?.aborted) return false;
     const expression =
       kind === 'checkin' ? legacyDaytimeCheckinCron : goal ? '30 18 * * *' : '10 18 * * *';
     if (
@@ -51,15 +48,11 @@ export async function migrateDefaultTimezone(
           },
         });
       if (plan.instruction !== (await render(plan.timezone)).text.trim()) return true;
-      if (signal?.aborted) return false;
-      const instruction = (await render(timezone)).text.trim();
-      if (signal?.aborted) return false;
       await scheduler.update(context, scheduleId, plan.version, {
         timezone,
-        instruction,
+        instruction: (await render(timezone)).text.trim(),
       });
     } else if (await isDefaultDataQualityInstruction(plan.instruction, conversationId, goal)) {
-      if (signal?.aborted) return false;
       await scheduler.update(context, scheduleId, plan.version, { timezone });
     }
   } catch (error) {

@@ -74,7 +74,6 @@ export interface ChatService {
   models(
     context: RequestContext,
     profileId: string,
-    signal?: AbortSignal,
   ): Promise<readonly import('@hh/contracts').RuntimeModel[]>;
   /** Update the PA's runtime/permission selection, Main/Goal's model, or this sidechat's own selection. Prepared Runs stay frozen. */
   selectRuntime(

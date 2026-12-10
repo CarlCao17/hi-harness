@@ -126,7 +126,6 @@ export interface ConversationService {
     context: RequestContext,
     upgrade: ConversationModelUpgrade,
     resolve: (profileId: string) => Promise<RuntimeModelSelection | undefined>,
-    signal?: AbortSignal,
   ): Promise<void>;
   list(context: RequestContext): Promise<ConversationView[]>;
   get(context: RequestContext, conversationId: string): Promise<ConversationView>;
@@ -261,8 +260,6 @@ export interface ConversationService {
     input: ExternalMessageInput,
   ): Promise<MessageView & { speakBudget?: { last2h: number; sinceHuman: number } }>;
   resume(context: RequestContext): Promise<void>;
-  /** Hold queue dispatch per scope synchronously until startup migration finishes. */
-  setStartupHold?(hold: ((context: RequestContext) => boolean) | undefined): void;
   /** Pause queue dispatch only if the service is still idle after pending dispatches settle. */
   tryPauseDispatch(isIdle: () => boolean): Promise<boolean>;
   close(): Promise<void>;

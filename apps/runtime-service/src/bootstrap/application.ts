@@ -564,59 +564,6 @@ async function startWithProvider(
   const defaultSkillSync = dependencies.syncDefaultSkills;
   const defaultSkillSyncReadyAfter = new Map<string, number>();
   const defaultSkillSyncStop = new AbortController();
-  const backgroundStop = new AbortController();
-  let stopping: Promise<void> | undefined;
-  let localRuntimesPending = false;
-  let localRestorePromise: Promise<boolean> | undefined;
-  let postListenBootstrap: Promise<void> | undefined;
-  let postListenBootstrapCompleted = false;
-  let postListenRetryTimer: ReturnType<typeof setTimeout> | undefined;
-  let postListenRetryRequested = false;
-  let localeGeneration = 0;
-  const migrationSucceededScopes = new Set<string>();
-  const pendingModelUpgradeScopes = new Set<string>();
-  const pendingModelUpgradeTasks = new Set<Promise<unknown>>();
-  const resumedAgents = new Map<string, number>();
-  const resumingAgents = new Map<string, Promise<boolean>>();
-  const pendingAuthResumeContexts = new Map<string, RequestContext>();
-  const activeAccountSessions = new Set<Promise<void>>();
-  const activeLocalConnections = new Set<Promise<unknown>>();
-  const deferredIngestionResumes = new Set<Promise<void>>();
-  const ingestionResumedKeys = new Set<string>();
-  const ingestionInFlight = new Map<string, Promise<void>>();
-  const ingestionRetryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const isScopeHeld = (context: RequestContext) =>
-    localRuntimesPending || !migrationSucceededScopes.has(dataScopeKey(context.scope));
-  function clearDeferredRetryTimers() {
-    if (postListenRetryTimer !== undefined) {
-      clearTimeout(postListenRetryTimer);
-      postListenRetryTimer = undefined;
-    }
-    postListenRetryRequested = false;
-    for (const timer of ingestionRetryTimers.values()) clearTimeout(timer);
-    ingestionRetryTimers.clear();
-  }
-  function retryPendingModelUpgrade(context: RequestContext) {
-    if (!nativeRuntime || backgroundStop.signal.aborted || stopping) return;
-    const scopeKey = dataScopeKey(context.scope);
-    if (!pendingModelUpgradeScopes.has(scopeKey)) return;
-    const work = nativeRuntime
-      .upgradeConversationModels(context, backgroundStop.signal)
-      .then((outcome) => {
-        if (outcome === 'completed') pendingModelUpgradeScopes.delete(scopeKey);
-      })
-      .catch(() => {});
-    const tracked: Promise<void> = work.then(
-      () => {
-        pendingModelUpgradeTasks.delete(tracked);
-      },
-      () => {
-        pendingModelUpgradeTasks.delete(tracked);
-      },
-    );
-    pendingModelUpgradeTasks.add(tracked);
-  }
-  let triggerPostListenBootstrap = (): Promise<void> => Promise.resolve();
   function scheduleDefaultSkills(
     context: RequestContext,
     workspace: string,
@@ -657,27 +604,8 @@ async function startWithProvider(
         });
       }
     }
-    if (dependencies.deferBackgroundResume) {
-      await raceAbort(publishNative(context), backgroundStop.signal);
-      await raceAbort(plugins.initialize(context), backgroundStop.signal);
-      const key = nativeKey(context);
-      const scopeKey = dataScopeKey(context.scope);
-      if (localRuntimesPending) {
-        pendingAuthResumeContexts.set(key, context);
-        void triggerPostListenBootstrap();
-      } else if (
-        resumedAgents.get(key) === localeGeneration &&
-        migrationSucceededScopes.has(scopeKey)
-      ) {
-        ensureDeferredIngestion(context);
-        retryPendingModelUpgrade(context);
-      } else {
-        await raceAbort(resumeAgent(context), backgroundStop.signal);
-      }
-    } else {
-      await publishNative(context);
-      await resumeAgent(context);
-    }
+    await publishNative(context);
+    await resumeAgent(context);
     dependencies.monitoring?.identify(context);
     return context;
   };
@@ -1247,10 +1175,6 @@ async function startWithProvider(
           errorType: error instanceof Error ? error.name : 'Unknown',
         }),
     });
-  if (dependencies.deferBackgroundResume) {
-    localRuntimesPending = Boolean(nativeRuntime && dependencies.startLocalRuntimes);
-    conversations.setStartupHold?.(isScopeHeld);
-  }
   const goalWorkspace =
     nativeRuntime?.goalWorkspace ??
     createGoalWorkspace(storage, {
@@ -1317,50 +1241,18 @@ async function startWithProvider(
     JSON.stringify([dataScopeKey(context.scope), context.principalId]);
   const nativeDirectory = (key: string) =>
     join(config.storage.dataRoot, 'native', createHash('sha256').update(key).digest('hex'));
-  async function writeDesktopConnectionFiles() {
-    if (!gateway) return;
-    const localAccounts = await activeLocalAccounts();
-    for (const account of localAccounts) {
-      if (backgroundStop.signal.aborted || stopping) return;
-      const scope = {
-        tenantId: account.tenantId,
-        accountId: account.accountId,
-        agentId: 'default',
-      };
-      const desktop = JSON.stringify({
-        url: gateway.url,
-        token: account.token,
-        agentId: scope.agentId,
-        scope,
-      });
-      const key = JSON.stringify([dataScopeKey(scope), account.accountId]);
-      await writePrivateTextFile(join(nativeDirectory(key), 'desktop-connection.json'), desktop);
-      if (config.accounts.length === 1)
-        await writePrivateTextFile(
-          join(config.storage.dataRoot, 'desktop-connection.json'),
-          desktop,
-        );
-    }
-  }
   async function publishNative(context: RequestContext, prepareBridge = false) {
     if (!gateway) return;
-    const assertActive = () => {
-      if (backgroundStop.signal.aborted || stopping)
-        throw new ApplicationError('unavailable', 'Runtime service is shutting down');
-    };
-    assertActive();
     const key = nativeKey(context);
     let existing = nativeWrites.get(key);
     while (existing) {
       await existing;
-      assertActive();
       if (!prepareBridge || preparedBridges.has(key)) return;
       const latest = nativeWrites.get(key);
       if (latest === existing) break;
       existing = latest;
     }
     const pending = (async () => {
-      assertActive();
       const directory = nativeDirectory(key);
       const account = (await activeLocalAccounts()).find(
         (a) =>
@@ -1368,7 +1260,6 @@ async function startWithProvider(
           a.accountId === context.scope.accountId &&
           a.accountId === context.principalId,
       );
-      assertActive();
       if (account) {
         const desktop = JSON.stringify({
           url: gateway!.url,
@@ -1377,13 +1268,11 @@ async function startWithProvider(
           scope: context.scope,
         });
         await writePrivateTextFile(join(directory, 'desktop-connection.json'), desktop);
-        assertActive();
         if (config.accounts.length === 1 && context.scope.agentId === 'default')
           await writePrivateTextFile(
             join(config.storage.dataRoot, 'desktop-connection.json'),
             desktop,
           );
-        assertActive();
       }
       // Desktop channel authorization works before a Harness is configured.
       if (!nativeRuntime) return;
@@ -1392,24 +1281,17 @@ async function startWithProvider(
         context: structuredClone(context),
       };
       const openClawBridge = await nativeRuntime.runtimes.nativeBridge(context, prepareBridge);
-      assertActive();
-      const definition = await nativeRuntime.runtimes.definition(context);
-      assertActive();
-      const registeredTools = (
-        await nativeRuntime.runtimes.definition(context, undefined, 'registered')
-      ).tools;
-      assertActive();
       const connection = JSON.stringify({
         url: gateway!.nativeUrl,
         token: grant.token,
         agentId: context.scope.agentId,
-        definition,
-        registeredTools,
+        definition: await nativeRuntime.runtimes.definition(context),
+        registeredTools: (await nativeRuntime.runtimes.definition(context, undefined, 'registered'))
+          .tools,
         ...(openClawBridge ? { openClawBridge, openCodeBridge: openClawBridge } : {}),
         bindingsDirectory: join(directory, 'bindings'),
       });
       await writePrivateTextFile(join(directory, 'runtime-goals.json'), connection);
-      assertActive();
       if (account && config.accounts.length === 1 && context.scope.agentId === 'default')
         await writePrivateTextFile(join(config.storage.dataRoot, 'runtime-goals.json'), connection);
       nativeGrants.set(key, grant);
@@ -1419,174 +1301,40 @@ async function startWithProvider(
     try {
       await pending;
     } catch (error) {
-      if (nativeWrites.get(key) === pending) nativeWrites.delete(key);
+      nativeWrites.delete(key);
       throw error;
     }
   }
-  function ensureDeferredIngestion(context: RequestContext, attempt = 0) {
-    if (!ingestion || backgroundStop.signal.aborted || stopping) return;
-    const key = nativeKey(context);
-    if (ingestionResumedKeys.has(key) || ingestionInFlight.has(key)) return;
-    const existingTimer = ingestionRetryTimers.get(key);
-    if (existingTimer !== undefined) {
-      clearTimeout(existingTimer);
-      ingestionRetryTimers.delete(key);
-    }
-    const task = (async () => {
-      if (backgroundStop.signal.aborted || stopping) return;
-      try {
-        await ingestion!.resume(context);
-        if (!backgroundStop.signal.aborted && !stopping) {
-          ingestionResumedKeys.add(key);
-        }
-      } catch (error) {
-        if (backgroundStop.signal.aborted || stopping) return;
-        log.warn('ingestion.deferred_resume_failed', {
-          attempt,
-          errorType: error instanceof Error ? error.name : 'Unknown',
-        });
-        if (attempt < 5 && !ingestionRetryTimers.has(key)) {
-          const delayMs = Math.min(300_000, 30_000 * 2 ** attempt);
-          const timer = setTimeout(() => {
-            ingestionRetryTimers.delete(key);
-            ensureDeferredIngestion(context, attempt + 1);
-          }, delayMs);
-          timer.unref();
-          ingestionRetryTimers.set(key, timer);
-        }
-      }
-    })();
-    ingestionInFlight.set(key, task);
-    deferredIngestionResumes.add(task);
-    void task.finally(() => {
-      if (ingestionInFlight.get(key) === task) ingestionInFlight.delete(key);
-      deferredIngestionResumes.delete(task);
-    });
-  }
-  async function executeAgentResume(context: RequestContext): Promise<boolean> {
-    const signal = backgroundStop.signal;
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    const generation = localeGeneration;
+  async function resumeAgent(context: RequestContext) {
     // Initialize storage interceptors before resuming work for this scope.
     await plugins.initialize(context);
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
     const blocked = (await plugins.list(context)).some(
       (plugin) =>
         plugin.desiredEnabled &&
         plugin.state === 'error' &&
         plugin.manifest.capabilities?.includes('storage:intercept'),
     );
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    if (blocked) return false;
-    if (dependencies.deferBackgroundResume) {
-      ensureDeferredIngestion(context);
-    } else {
+    if (!blocked) {
       await ingestion?.resume(context);
-    }
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    const canAutoSchedule = Boolean(
-      execution &&
-        compiler &&
-        !usesDebugExecution &&
-        (await decisionEnabled?.(context)) &&
-        !dependencies.managesAccountSchedules?.((await readAccount(context))?.providerId),
-    );
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    await initializeDefaultSchedules?.(
-      context,
-      canAutoSchedule,
-      Boolean(execution && compiler && !usesDebugExecution),
-      displayLanguage,
-    );
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    memoryProcessing?.resume(context);
-    if (dependencies.deferBackgroundResume && nativeRuntime) {
-      const { modelUpgrade } = await nativeRuntime.resumeWithOutcome(context, signal);
-      if (signal.aborted || stopping || modelUpgrade === 'aborted' || modelUpgrade === 'failed') {
-        return false;
-      }
-      const scopeKey = dataScopeKey(context.scope);
-      if (modelUpgrade === 'waiting_desktop_default') {
-        pendingModelUpgradeScopes.add(scopeKey);
-        const defaultReady = nativeRuntime.runtimes
-          .list(context)
-          .some(
-            (profile) =>
-              nativeRuntime.runtimes.desktopDefaultStatus?.(context, profile.profileId)
-                ?.availability === 'ready',
-          );
-        if (defaultReady) retryPendingModelUpgrade(context);
-      } else {
-        pendingModelUpgradeScopes.delete(scopeKey);
-      }
-    } else {
+      await initializeDefaultSchedules?.(
+        context,
+        Boolean(
+          execution &&
+            compiler &&
+            !usesDebugExecution &&
+            (await decisionEnabled?.(context)) &&
+            !dependencies.managesAccountSchedules?.((await readAccount(context))?.providerId),
+        ),
+        Boolean(execution && compiler && !usesDebugExecution),
+        displayLanguage,
+      );
+      memoryProcessing?.resume(context);
       await conversations.resume(context);
+      await taskNudge?.resume(context);
+      await resumeTaskConfirmations?.(context);
+      await goalDefaultSchedules?.resume(context);
+      await processing?.resume(context);
     }
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    await taskNudge?.resume(context);
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    await resumeTaskConfirmations?.(context);
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    await goalDefaultSchedules?.resume(context);
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    await processing?.resume(context);
-    if (dependencies.deferBackgroundResume && (signal.aborted || stopping)) return false;
-    if (dependencies.deferBackgroundResume) {
-      const scopeKey = dataScopeKey(context.scope);
-      migrationSucceededScopes.add(scopeKey);
-      conversations.setStartupHold?.(isScopeHeld);
-      if (localeGeneration !== generation) return false;
-      resumedAgents.set(nativeKey(context), generation);
-    }
-    return true;
-  }
-  async function resumeAgent(context: RequestContext): Promise<boolean> {
-    if (!dependencies.deferBackgroundResume) {
-      return executeAgentResume(context);
-    }
-    if (backgroundStop.signal.aborted || stopping) return false;
-    const key = nativeKey(context);
-    if (localRuntimesPending) {
-      pendingAuthResumeContexts.set(key, context);
-      void triggerPostListenBootstrap();
-      return false;
-    }
-    const scopeKey = dataScopeKey(context.scope);
-    if (resumedAgents.get(key) === localeGeneration && migrationSucceededScopes.has(scopeKey)) {
-      ensureDeferredIngestion(context);
-      retryPendingModelUpgrade(context);
-      return true;
-    }
-    const existing = resumingAgents.get(key);
-    if (existing) {
-      const ok = await existing;
-      if (
-        ok &&
-        resumedAgents.get(key) === localeGeneration &&
-        migrationSucceededScopes.has(scopeKey)
-      ) {
-        return true;
-      }
-      if (backgroundStop.signal.aborted || stopping) return false;
-      return resumeAgent(context);
-    }
-    const run = executeAgentResume(context).finally(() => {
-      if (resumingAgents.get(key) === run) resumingAgents.delete(key);
-    });
-    resumingAgents.set(key, run);
-    const ok = await run;
-    if (
-      !ok &&
-      !backgroundStop.signal.aborted &&
-      !stopping &&
-      !localRuntimesPending &&
-      resumedAgents.get(key) !== localeGeneration &&
-      migrationSucceededScopes.has(scopeKey)
-    ) {
-      // Locale changed mid-resume after migration succeeded; run one fresh pass for the new locale.
-      return resumeAgent(context);
-    }
-    return ok;
   }
   const authenticateNative = async (token: string, agentId?: string) => {
     const digest = (value: string) => createHash('sha256').update(value).digest();
@@ -1818,7 +1566,6 @@ async function startWithProvider(
       storage: hookedStorage,
       scheduler: processing.scheduler,
       conversations,
-      signal: backgroundStop.signal,
     });
     goalDefaultSchedules = createGoalDefaultSchedules({
       displayLanguage: () => displayLanguage,
@@ -1826,7 +1573,6 @@ async function startWithProvider(
       scheduler: processing.scheduler,
       conversations,
       goalsRoot: join(storage.databasePath, '..', '..', 'goals'),
-      signal: backgroundStop.signal,
     });
     // 记忆服务的落点按 Agent workspace/dataRoot 解析，生成循环与端上 CRUD 共用。
     const memoryWikiRoot = async (context: RequestContext) =>
@@ -2769,29 +2515,18 @@ async function startWithProvider(
         return goalDefaultSchedules.created(context, id);
       },
     });
+    let stopping: Promise<void> | undefined;
     const localRuntimes: RuntimeServiceHandle['localRuntimes'] = nativeRuntime && {
-      connection(scope: DataScope) {
-        const work = (async () => {
-          if (backgroundStop.signal.aborted || stopping)
-            throw new ApplicationError('unavailable', 'Runtime service is shutting down');
-          const context = await agents.resolve(
-            { scope, principalId: scope.accountId, requestId: randomUUID(), traceId: randomUUID() },
-            scope.agentId,
-          );
-          if (backgroundStop.signal.aborted || stopping)
-            throw new ApplicationError('unavailable', 'Runtime service is shutting down');
-          await publishNative(context, true);
-          return join(nativeDirectory(nativeKey(context)), 'runtime-goals.json');
-        })();
-        activeLocalConnections.add(work);
-        const cleanup = () => {
-          activeLocalConnections.delete(work);
-        };
-        void work.then(cleanup, cleanup);
-        return work;
+      async connection(scope: DataScope) {
+        const context = await agents.resolve(
+          { scope, principalId: scope.accountId, requestId: randomUUID(), traceId: randomUUID() },
+          scope.agentId,
+        );
+        await publishNative(context, true);
+        return join(nativeDirectory(nativeKey(context)), 'runtime-goals.json');
       },
       register(profile) {
-        if (backgroundStop.signal.aborted || stopping) throw new Error('runtime_host_closed');
+        if (stopping) throw new Error('runtime_host_closed');
         nativeRuntime!.runtimes.registerHarnessProfile(profile);
       },
     };
@@ -2934,34 +2669,10 @@ async function startWithProvider(
               decisions: decisionSettings.api,
               ...(nativeRuntime
                 ? {
-                    conversations: {
-                      ...nativeRuntime.conversations,
-                      models: (context, profileId) =>
-                        nativeRuntime.conversations.models(
-                          context,
-                          profileId,
-                          backgroundStop.signal,
-                        ),
-                    },
+                    conversations: nativeRuntime.conversations,
                     tools: nativeRuntime.tools,
                     updates: nativeRuntime.updates,
-                    runtimes: nativeRuntime.runtimes.startDesktopDefault
-                      ? {
-                          ...nativeRuntime.runtimes,
-                          startDesktopDefault: async (context, profileId, retry) => {
-                            const status = await raceAbort(
-                              nativeRuntime.runtimes.startDesktopDefault!(
-                                context,
-                                profileId,
-                                retry,
-                              ),
-                              backgroundStop.signal,
-                            );
-                            if (status.availability === 'ready') retryPendingModelUpgrade(context);
-                            return status;
-                          },
-                        }
-                      : nativeRuntime.runtimes,
+                    runtimes: nativeRuntime.runtimes,
                     sessionReferences: createSessionReferenceService({
                       root: join(config.storage.dataRoot, 'session-references'),
                       providers: async (request) => [
@@ -3057,81 +2768,33 @@ async function startWithProvider(
             },
           }),
       authenticate,
-      agents: dependencies.deferBackgroundResume
-        ? {
-            ...agents,
-            async create(context, input) {
-              const created = await agents.create(context, input);
-              const child = await agents.resolve(context, created.agentId);
-              if (localRuntimesPending) {
-                pendingAuthResumeContexts.set(nativeKey(child), child);
-                void triggerPostListenBootstrap();
-              } else if (!backgroundStop.signal.aborted && !stopping) {
-                try {
-                  await raceAbort(publishNative(child), backgroundStop.signal);
-                  await raceAbort(resumeAgent(child), backgroundStop.signal);
-                } catch (error) {
-                  if (!backgroundStop.signal.aborted && !stopping) {
-                    log.warn('agent.create_resume_failed', {
-                      errorType: error instanceof Error ? error.name : 'Unknown',
-                    });
-                  }
-                }
-              }
-              return created;
-            },
-          }
-        : agents,
+      agents,
       ...(nativeRuntime || opening
         ? {
             onAccountSession(context) {
-              if (backgroundStop.signal.aborted || stopping) return;
-              const task = new Promise<void>((resolve) => {
-                setImmediate(() => {
-                  if (backgroundStop.signal.aborted || stopping) {
-                    resolve();
-                    return;
+              setImmediate(() => {
+                void (async () => {
+                  const locale = await readAppDisplayLanguage(deviceEnvironmentFile);
+                  if (displayLanguage !== locale) {
+                    displayLanguage = locale;
+                    await resumeAgent(context);
                   }
-                  const initWork = (async () => {
-                    const locale = await readAppDisplayLanguage(deviceEnvironmentFile);
-                    if (backgroundStop.signal.aborted || stopping) return;
-                    if (displayLanguage !== locale) {
-                      displayLanguage = locale;
-                      localeGeneration++;
-                      if (dependencies.deferBackgroundResume && localRuntimesPending) {
-                        pendingAuthResumeContexts.set(nativeKey(context), context);
-                        void triggerPostListenBootstrap();
-                      } else {
-                        await resumeAgent(context);
-                      }
-                    }
-                    if (backgroundStop.signal.aborted || stopping) return;
-                    await opening?.initialize(context, locale);
-                  })().catch((error: unknown) => {
-                    log.warn('first_run.message_goal_initialization_failed', {
+                  await opening?.initialize(context, locale);
+                })().catch((error: unknown) => {
+                  log.warn('first_run.message_goal_initialization_failed', {
+                    errorType: error instanceof Error ? error.name : 'Unknown',
+                  });
+                });
+                if (!nativeRuntime) return;
+                void agents
+                  .getDefinition(context)
+                  .then(({ workspace }) => prewarmSkillCatalog(workspace))
+                  .catch((error: unknown) => {
+                    log.warn('skill_catalog_prewarm_failed', {
                       errorType: error instanceof Error ? error.name : 'Unknown',
                     });
                   });
-                  const prewarmWork =
-                    nativeRuntime && !backgroundStop.signal.aborted && !stopping
-                      ? agents
-                          .getDefinition(context)
-                          .then(({ workspace }) =>
-                            backgroundStop.signal.aborted || stopping
-                              ? undefined
-                              : prewarmSkillCatalog(workspace),
-                          )
-                          .catch((error: unknown) => {
-                            log.warn('skill_catalog_prewarm_failed', {
-                              errorType: error instanceof Error ? error.name : 'Unknown',
-                            });
-                          })
-                      : Promise.resolve();
-                  void Promise.allSettled([initWork, prewarmWork]).then(() => resolve());
-                });
               });
-              activeAccountSessions.add(task);
-              void task.finally(() => activeAccountSessions.delete(task));
             },
           }
         : {}),
@@ -3198,22 +2861,17 @@ async function startWithProvider(
       }),
     );
     startupPhase(dependencies, 'gateway_listening');
-    function startEnterpriseContextRefreshLoop() {
-      if (dependencies.authenticate || enterpriseContextRefresh || backgroundStop.signal.aborted)
-        return;
+    if (localRuntimes) await dependencies.startLocalRuntimes?.(localRuntimes);
+    if (!dependencies.authenticate) {
       enterpriseContextRefresh = startLoop(
         async () => {
-          if (backgroundStop.signal.aborted || stopping) return;
           for (const owner of [
             ...(await activeLocalAccounts()).map(accountContext),
             ...(await accounts.list()),
           ]) {
-            if (backgroundStop.signal.aborted || stopping) return;
             for (const agent of await agents.list(owner)) {
-              if (backgroundStop.signal.aborted || stopping) return;
               try {
                 const context = await agents.resolve(owner, agent.agentId);
-                if (backgroundStop.signal.aborted || stopping) return;
                 await initializeEnterpriseContext(
                   context,
                   await agents.getDefinition(context),
@@ -3231,201 +2889,25 @@ async function startWithProvider(
         'after-completion',
         'enterprise_context_refresh',
       );
-    }
-    async function ensureLocalRestore(): Promise<boolean> {
-      if (!localRuntimesPending) return true;
-      if (backgroundStop.signal.aborted || stopping) return false;
-      if (localRestorePromise) return localRestorePromise;
-      const run = (async () => {
-        try {
-          await raceAbort(
-            dependencies.startLocalRuntimes!(localRuntimes!, backgroundStop.signal),
-            backgroundStop.signal,
-          );
-          if (backgroundStop.signal.aborted || stopping) return false;
-          localRuntimesPending = false;
-          return true;
-        } catch (error) {
-          if (!backgroundStop.signal.aborted && !stopping) {
-            log.warn('local_runtimes.restore_failed', {
-              errorType: error instanceof Error ? error.name : 'Unknown',
-            });
-          }
-          return false;
-        }
-      })().finally(() => {
-        if (localRestorePromise === run) localRestorePromise = undefined;
-      });
-      localRestorePromise = run;
-      return run;
-    }
-    async function resumeContextBestEffort(context: RequestContext) {
-      if (backgroundStop.signal.aborted || stopping) return;
-      try {
-        await publishNative(context);
-        if (backgroundStop.signal.aborted || stopping) return;
-        await resumeAgent(context);
-      } catch (error) {
-        if (!backgroundStop.signal.aborted && !stopping) {
-          log.warn('agent.deferred_resume_failed', {
-            errorType: error instanceof Error ? error.name : 'Unknown',
-          });
+      for (const owner of [
+        ...(await activeLocalAccounts()).map(accountContext),
+        ...(await accounts.list()),
+      ]) {
+        for (const agent of await agents.list(owner)) {
+          const context = await agents.resolve(owner, agent.agentId);
+          await publishNative(context);
+          await resumeAgent(context);
         }
       }
     }
-    function ensurePostListenBootstrap(attempt = 0): Promise<void> {
-      if (postListenBootstrapCompleted || backgroundStop.signal.aborted || stopping)
-        return Promise.resolve();
-      if (postListenBootstrap) {
-        postListenRetryRequested = true;
-        return postListenBootstrap;
-      }
-      if (postListenRetryTimer !== undefined) {
-        clearTimeout(postListenRetryTimer);
-        postListenRetryTimer = undefined;
-      }
-      postListenRetryRequested = false;
-      let run: Promise<void> | undefined;
-      run = (async () => {
-        let shouldRetry = false;
-        try {
-          const ok = await ensureLocalRestore();
-          if (backgroundStop.signal.aborted || stopping) return;
-          if (!ok) {
-            shouldRetry = true;
-            return;
-          }
-          startEnterpriseContextRefreshLoop();
-          const initialBatch = new Map<string, RequestContext>(pendingAuthResumeContexts);
-          pendingAuthResumeContexts.clear();
-          let enumerationFailed = false;
-          if (!dependencies.authenticate) {
-            const owners = [
-              ...(await activeLocalAccounts()).map(accountContext),
-              ...(await accounts.list()),
-            ];
-            const ownerResults = await Promise.allSettled(
-              owners.map(async (owner) => {
-                if (backgroundStop.signal.aborted || stopping) return;
-                const ownerAgents = await agents.list(owner);
-                const agentResults = await Promise.allSettled(
-                  ownerAgents.map(async (agent) => {
-                    if (backgroundStop.signal.aborted || stopping) return;
-                    const context = await agents.resolve(owner, agent.agentId);
-                    initialBatch.set(nativeKey(context), context);
-                  }),
-                );
-                if (agentResults.some((result) => result.status === 'rejected')) {
-                  enumerationFailed = true;
-                  log.warn('bootstrap.agent_resolve_failed');
-                }
-              }),
-            );
-            if (ownerResults.some((result) => result.status === 'rejected')) {
-              enumerationFailed = true;
-              log.warn('bootstrap.owner_enumeration_failed');
-            }
-          }
-          await Promise.allSettled(
-            [...initialBatch.values()].map((context) => resumeContextBestEffort(context)),
-          );
-          while (
-            !backgroundStop.signal.aborted &&
-            !stopping &&
-            pendingAuthResumeContexts.size > 0
-          ) {
-            const nextBatch = [...pendingAuthResumeContexts.values()];
-            pendingAuthResumeContexts.clear();
-            await Promise.allSettled(nextBatch.map((context) => resumeContextBestEffort(context)));
-          }
-          if (backgroundStop.signal.aborted || stopping) return;
-          if (enumerationFailed) {
-            shouldRetry = true;
-            return;
-          }
-          postListenBootstrapCompleted = true;
-          startupPhase(dependencies, 'post_listen_ready');
-        } catch (error) {
-          if (!backgroundStop.signal.aborted && !stopping) {
-            shouldRetry = true;
-            log.warn('bootstrap.post_listen_failed', {
-              attempt,
-              errorType: error instanceof Error ? error.name : 'Unknown',
-            });
-          }
-        } finally {
-          if (postListenBootstrap === run) postListenBootstrap = undefined;
-          if (shouldRetry && !backgroundStop.signal.aborted && !stopping) {
-            if (postListenRetryRequested) {
-              postListenRetryRequested = false;
-              postListenRetryTimer = setTimeout(() => {
-                postListenRetryTimer = undefined;
-                void ensurePostListenBootstrap(0);
-              }, 0);
-              postListenRetryTimer.unref();
-            } else if (attempt < 5 && postListenRetryTimer === undefined) {
-              const delayMs = Math.min(300_000, 15_000 * 2 ** attempt);
-              postListenRetryTimer = setTimeout(() => {
-                postListenRetryTimer = undefined;
-                void ensurePostListenBootstrap(attempt + 1);
-              }, delayMs);
-              postListenRetryTimer.unref();
-            }
-          }
-        }
-      })();
-      postListenBootstrap = run;
-      return run;
-    }
-    triggerPostListenBootstrap = () => ensurePostListenBootstrap(0);
-    async function drainBackgroundTasks() {
-      // Loop briefly in case a draining task spawns a trailing cleanup promise before observing abort.
-      for (let pass = 0; pass < 3; pass++) {
-        const tasks: Promise<unknown>[] = [
-          ...(postListenBootstrap ? [postListenBootstrap] : []),
-          ...(localRestorePromise ? [localRestorePromise] : []),
-          ...resumingAgents.values(),
-          ...pendingModelUpgradeTasks,
-          ...activeAccountSessions,
-          ...deferredIngestionResumes,
-          ...activeLocalConnections,
-          ...nativeWrites.values(),
-        ];
-        if (!tasks.length) break;
-        await Promise.allSettled(tasks);
-      }
-    }
-    if (dependencies.deferBackgroundResume) {
-      await writeDesktopConnectionFiles();
-      if (nativeRuntime || dependencies.ingestion)
-        await writeRuntimeState(config.storage.dataRoot, gateway.url);
-      void ensurePostListenBootstrap();
-    } else {
-      if (localRuntimes) await dependencies.startLocalRuntimes?.(localRuntimes);
-      if (!dependencies.authenticate) {
-        startEnterpriseContextRefreshLoop();
-        for (const owner of [
-          ...(await activeLocalAccounts()).map(accountContext),
-          ...(await accounts.list()),
-        ]) {
-          for (const agent of await agents.list(owner)) {
-            const context = await agents.resolve(owner, agent.agentId);
-            await publishNative(context);
-            await resumeAgent(context);
-          }
-        }
-      }
-      if (nativeRuntime || dependencies.ingestion)
-        await writeRuntimeState(config.storage.dataRoot, gateway.url);
-    }
+    if (nativeRuntime || dependencies.ingestion)
+      await writeRuntimeState(config.storage.dataRoot, gateway.url);
     return {
       url: gateway.url,
       ...(localRuntimes ? { localRuntimes } : {}),
       ...(nativeRuntime ? { tryPauseForRestart: nativeRuntime.tryPauseForRestart } : {}),
       beginStorageRestart() {
         defaultSkillSyncStop.abort();
-        backgroundStop.abort();
-        clearDeferredRetryTimers();
       },
       storage: {
         databasePath: storage.databasePath,
@@ -3435,8 +2917,6 @@ async function startWithProvider(
       stop() {
         stopping ??= (async () => {
           defaultSkillSyncStop.abort();
-          backgroundStop.abort();
-          clearDeferredRetryTimers();
           const failures: unknown[] = [];
           for (const [stage, close] of [
             ['external_login', () => externalLogin?.close()],
@@ -3445,7 +2925,6 @@ async function startWithProvider(
             ['gateway', () => gateway!.close()],
             ['diagnostic_reports', () => diagnosticReports?.close()],
             ['ingestion', () => ingestion?.close()],
-            ['background_drain', drainBackgroundTasks],
             ['channel_deployments', closeDiscoveredDeployments],
             ['goal_default_schedules', () => goalDefaultSchedules?.close()],
             ['processing', () => processing?.close()],
@@ -3487,30 +2966,12 @@ async function startWithProvider(
     };
   } catch (error) {
     defaultSkillSyncStop.abort();
-    backgroundStop.abort();
-    clearDeferredRetryTimers();
     externalLogin?.close();
     for (const close of [
       () => browserConnection?.close() ?? Promise.resolve(),
       () => gateway?.close(),
       () => diagnosticReports?.close(),
       () => ingestion?.close(),
-      async () => {
-        for (let pass = 0; pass < 3; pass++) {
-          const tasks: Promise<unknown>[] = [
-            ...(postListenBootstrap ? [postListenBootstrap] : []),
-            ...(localRestorePromise ? [localRestorePromise] : []),
-            ...resumingAgents.values(),
-            ...pendingModelUpgradeTasks,
-            ...activeAccountSessions,
-            ...deferredIngestionResumes,
-            ...activeLocalConnections,
-            ...nativeWrites.values(),
-          ];
-          if (!tasks.length) break;
-          await Promise.allSettled(tasks);
-        }
-      },
       closeDiscoveredDeployments,
       () => goalDefaultSchedules?.close(),
       () => processing?.close(),
@@ -3537,30 +2998,6 @@ async function startWithProvider(
     }
     throw error;
   }
-}
-
-function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    void work.catch(() => {});
-    return Promise.reject(new ApplicationError('unavailable', 'Runtime service is shutting down'));
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      void work.catch(() => {});
-      reject(new ApplicationError('unavailable', 'Runtime service is shutting down'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    work.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(error);
-      },
-    );
-  });
 }
 
 function graphModelFailure(error: unknown): ApplicationError {

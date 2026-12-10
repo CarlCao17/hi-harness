@@ -956,72 +956,35 @@ export async function assembleRuntime(
     onError: () =>
       console.warn('Native subagent result recovery failed; pending receipts retained'),
   });
-  type ModelUpgradeOutcome = 'completed' | 'waiting_desktop_default' | 'failed' | 'aborted';
   const modelUpgrade = integration?.conversationModelUpgrade;
-  const modelUpgrades = new Map<string, Promise<ModelUpgradeOutcome>>();
+  const modelUpgrades = new Map<string, Promise<void>>();
   const waitingForDesktopDefault = Symbol();
-  const missingProfile = Symbol();
-  function upgradeConversationModels(
-    context: RequestContext,
-    signal?: AbortSignal,
-  ): Promise<ModelUpgradeOutcome> {
-    if (!modelUpgrade) return Promise.resolve('completed');
-    if (signal?.aborted) return Promise.resolve('aborted');
+  function upgradeConversationModels(context: RequestContext) {
+    if (!modelUpgrade) return;
     const scope = dataScopeKey(context.scope);
     const pending = modelUpgrades.get(scope);
-    if (pending) {
-      if (!signal) return pending;
-      return new Promise<ModelUpgradeOutcome>((resolve) => {
-        if (signal.aborted) {
-          resolve('aborted');
-          return;
-        }
-        const onAbort = () => resolve('aborted');
-        signal.addEventListener('abort', onAbort, { once: true });
-        void pending.then((outcome) => {
-          signal.removeEventListener('abort', onAbort);
-          resolve(outcome);
+    if (pending) return pending;
+    const upgrade = bundle.conversations
+      .upgradeModels(context, modelUpgrade, async (profileId) => {
+        const profile = runtimes.list(context).find((item) => item.profileId === profileId);
+        if (!profile) return;
+        return modelUpgrade.select(profile.kind, async () => {
+          const status = runtimes.desktopDefaultStatus?.(context, profileId);
+          if (status && status.availability !== 'ready') throw waitingForDesktopDefault;
+          return runtimes.models!(context, profileId);
         });
-      });
-    }
-    const upgrade: Promise<ModelUpgradeOutcome> = bundle.conversations
-      .upgradeModels(
-        context,
-        modelUpgrade,
-        async (profileId) => {
-          if (signal?.aborted)
-            throw new ApplicationError('unavailable', 'Conversation model upgrade aborted');
-          const profile = runtimes.list(context).find((item) => item.profileId === profileId);
-          if (!profile) throw missingProfile;
-          return modelUpgrade.select(profile.kind, async () => {
-            if (signal?.aborted)
-              throw new ApplicationError('unavailable', 'Conversation model upgrade aborted');
-            const status = runtimes.desktopDefaultStatus?.(context, profileId);
-            if (status && status.availability !== 'ready') throw waitingForDesktopDefault;
-            return runtimes.models!(context, profileId, signal);
-          });
-        },
-        signal,
-      )
-      .then((): ModelUpgradeOutcome => 'completed')
-      .catch((error: unknown): ModelUpgradeOutcome => {
-        if (modelUpgrades.get(scope) === upgrade) modelUpgrades.delete(scope);
-        if (signal?.aborted) return 'aborted';
+      })
+      .catch((error: unknown) => {
         if (error === waitingForDesktopDefault) {
           // The account can resume while this optional migration waits for the
           // desktop connection. Leave the stored migration eligible for a later read.
-          return 'waiting_desktop_default';
+          modelUpgrades.delete(scope);
+          return;
         }
         log.warn('conversation_model_upgrade_failed', {
-          errorType:
-            error === missingProfile
-              ? 'MissingProfile'
-              : error instanceof Error
-                ? error.name
-                : 'Unknown',
+          errorType: error instanceof Error ? error.name : 'Unknown',
           ...(error instanceof ApplicationError ? { code: error.code } : {}),
         });
-        return 'failed';
       });
     modelUpgrades.set(scope, upgrade);
     return upgrade;
@@ -1063,7 +1026,6 @@ export async function assembleRuntime(
     outputReviewModels,
     runtimes,
     conversations,
-    upgradeConversationModels,
     queue: {
       ...bundle.conversations,
       async resume(context: RequestContext) {
@@ -1079,30 +1041,6 @@ export async function assembleRuntime(
         else await recoveringSubagents;
         await conversationIntegration?.resume(context);
       },
-    },
-    async resumeWithOutcome(
-      context: RequestContext,
-      signal?: AbortSignal,
-    ): Promise<{ modelUpgrade: ModelUpgradeOutcome }> {
-      if (signal?.aborted) return { modelUpgrade: 'aborted' };
-      await migrateProfile?.(context, bundle.conversations, runtimes.list(context));
-      if (signal?.aborted) return { modelUpgrade: 'aborted' };
-      const outcome = await upgradeConversationModels(context, signal);
-      if (signal?.aborted || outcome === 'aborted') return { modelUpgrade: 'aborted' };
-      if (outcome === 'failed') return { modelUpgrade: 'failed' };
-      await bundle.conversations.resume(context);
-      if (signal?.aborted) return { modelUpgrade: 'aborted' };
-      await outputs.resume(context);
-      if (signal?.aborted) return { modelUpgrade: 'aborted' };
-      const recoveringSubagents = subagentResults.resume(context);
-      if (integration?.backgroundSubagentRecovery)
-        void recoveringSubagents.catch(() => {
-          log.warn('runtime.subagent_result_recovery_failed');
-        });
-      else await recoveringSubagents;
-      if (signal?.aborted) return { modelUpgrade: 'aborted' };
-      await conversationIntegration?.resume(context);
-      return { modelUpgrade: outcome };
     },
     execution: bundle.execution,
     tryPauseForRestart: () =>

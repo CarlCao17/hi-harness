@@ -146,9 +146,6 @@ async function main(
         }
       }
       monitoring?.close();
-      // Abort in-flight harness restores/connects (and kill only still-starting children) while
-      // leaving already-running daemons alive until service.stop() drains active turns.
-      harnesses?.beginClose();
       try {
         await service!.stop();
       } finally {
@@ -320,12 +317,14 @@ async function main(
         ? createStartupMigrationReporter()
         : undefined;
     try {
+      // Scope trade-off: keep post-listen startup synchronous here so this change stays focused on
+      // low-risk cold-start wins; deferring managed harness / channel / schedule resumption off the
+      // gateway-listen critical path is tracked separately as a dedicated follow-up.
       service = await startRuntimeService(config, {
         ...(file.startup?.backgroundSubagentRecovery && { backgroundSubagentRecovery: true }),
         ...(file.startup?.ignoreUnknownIngestionChannels && {
           ignoreUnknownIngestionChannels: true,
         }),
-        deferBackgroundResume: supervised,
         harnessInstallations: installations,
         connectManagedHarness: harnesses.connect,
         ...dependencies,

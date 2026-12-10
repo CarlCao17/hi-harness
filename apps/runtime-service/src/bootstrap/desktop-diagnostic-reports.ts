@@ -237,6 +237,9 @@ export async function createDesktopDiagnosticReports(
     }, delay);
     retryTimer.unref();
   }
+  // Scope trade-off: move receipt scanning off the synchronous startup critical path while keeping
+  // unreadable-receipt tracking in memory (`damaged` Set) with backoff retry. Durable fail-closed
+  // damaged-receipt persistence and O_NOFOLLOW regular-file helpers are deferred to a follow-up.
   async function loadExisting(): Promise<void> {
     clearRetryTimer();
     loadState = 'loading';

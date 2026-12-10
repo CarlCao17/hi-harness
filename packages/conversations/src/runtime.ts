@@ -2235,11 +2235,11 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
       }
       return (await snapshot(context, bound.conversationId))!;
     },
-    async models(context, profileId, signal) {
+    async models(context, profileId) {
       profile(context, profileId);
       if (!options.runtimes.models)
         throw new ApplicationError('invalid_request', 'Model discovery is unavailable');
-      return options.runtimes.models(context, profileId, signal);
+      return options.runtimes.models(context, profileId);
     },
     selectRuntime: (context, id, input) =>
       choose(context, id, input.profileId, input.model, input.permission),
@@ -2451,6 +2451,9 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
     async respondApproval(context, id, approvalId, decision) {
       const { turns } = await conversations.runtimeState(context, id);
       let turn = turns.find((item) => item.state === 'awaiting_approval');
+      // Narrow race-window fix: if a live run has already entered awaiting_approval before the turn
+      // projection catches up, verify persisted run status instead of rejecting with conflict.
+      // Intentionally kept standalone without runtime/session prewarm lifecycle changes.
       if (!turn?.runId) {
         const active = turns.find(
           (item) => item.runId && (item.state === 'starting' || item.state === 'running'),

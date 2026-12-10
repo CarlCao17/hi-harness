@@ -33,6 +33,8 @@ func allowedAuthorizationURL(_ url: URL) -> Bool {
         let current = try identity.current()
         if action == "session" {
             guard let current else { return ["session": NSNull(), "revision": NSNull()] }
+            // Default to verifyProvider=true for safety; only initial cold-start hydration opts out
+            // (verifyProvider=false) to avoid blocking first paint on external provider verification.
             let verifyProvider = (input["input"] as? [String: Any])?["verifyProvider"] as? Bool ?? true
             let path = verifyProvider ? "/v1/auth/session?verifyProvider=1" : "/v1/auth/session"
             do {

@@ -124,36 +124,7 @@ export function createRuntimeHost(
   const sessionAdapters = new Map<string, RuntimeAdapter>();
   const facades = new WeakMap<RuntimeAdapter, RuntimeAdapter>();
   const runAdapters = new Map<string, RuntimeAdapter>();
-  const activeModelRegistryReads = new Set<Promise<unknown>>();
   let closed = false;
-  function raceAbort<T>(
-    work: Promise<T>,
-    signal: AbortSignal | undefined,
-    onAbort: () => Error,
-  ): Promise<T> {
-    if (!signal) return work;
-    if (signal.aborted) {
-      void work.catch(() => {});
-      return Promise.reject(onAbort());
-    }
-    return new Promise<T>((resolve, reject) => {
-      const handleAbort = () => {
-        void work.catch(() => {});
-        reject(onAbort());
-      };
-      signal.addEventListener('abort', handleAbort, { once: true });
-      work.then(
-        (value) => {
-          signal.removeEventListener('abort', handleAbort);
-          resolve(value);
-        },
-        (error) => {
-          signal.removeEventListener('abort', handleAbort);
-          reject(error);
-        },
-      );
-    });
-  }
   for (const profile of initialProfiles) registerProfile(profile);
   const permitted = (context: RequestContext, profile: RuntimeProfileConfiguration) =>
     (!profile.principalId || profile.principalId === context.principalId) &&
@@ -1223,33 +1194,14 @@ export function createRuntimeHost(
       const profile = authorized(context, id);
       return (await acquire(context, profile)).capabilities();
     },
-    async models(context, id, signal) {
+    async models(context, id) {
       const profile = authorized(context, id);
-      if (closed || signal?.aborted) throw unavailable();
       const start = performance.now();
-      const connection = await raceAbort(connectionFor(context, profile), signal, unavailable);
-      if (closed || signal?.aborted) throw unavailable();
+      const connection = await connectionFor(context, profile);
       const connected = performance.now();
-      const native = connection.harness.canListModels
-        ? await raceAbort(connection.harness.listModels(), signal, unavailable)
-        : [];
-      if (closed || signal?.aborted) throw unavailable();
+      const native = connection.harness.canListModels ? await connection.harness.listModels() : [];
       const nativeReady = performance.now();
-      let registered: readonly import('@hh/contracts').RuntimeModel[] = [];
-      if (options.modelRegistry) {
-        const read = options.modelRegistry.list(context, modelTarget(profile));
-        const tracked: Promise<void> = read.then(
-          () => {
-            activeModelRegistryReads.delete(tracked);
-          },
-          () => {
-            activeModelRegistryReads.delete(tracked);
-          },
-        );
-        activeModelRegistryReads.add(tracked);
-        registered = await raceAbort(read, signal, unavailable);
-      }
-      if (closed || signal?.aborted) throw unavailable();
+      const registered = (await options.modelRegistry?.list(context, modelTarget(profile))) ?? [];
       options.onModelDiscovery?.(id, {
         requestId: context.requestId,
         connectionMs: connected - start,
@@ -1292,7 +1244,6 @@ export function createRuntimeHost(
       const retiring = [...desktopDefaults.values()].map((attempt) =>
         attempt.retire(unavailable()),
       );
-      await Promise.allSettled([...activeModelRegistryReads]);
       const readers = [...referenceReaders.values()];
       referenceReaders.clear();
       await Promise.allSettled(readers.map((reader) => reader.dispose()));
