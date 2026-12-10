@@ -1,8 +1,83 @@
+import AVFoundation
 import AppKit
 import Foundation
 import WebKit
 import UniformTypeIdentifiers
 import UserNotifications
+
+private final class SpeechPermissionReply: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Bool, Never>?
+    init(_ continuation: CheckedContinuation<Bool, Never>) { self.continuation = continuation }
+    func finish(_ allowed: Bool) {
+        lock.lock(); let reply = continuation; continuation = nil; lock.unlock()
+        reply?.resume(returning: allowed)
+    }
+}
+
+// Bounded device audio queue. The input tap never touches WebKit or product state.
+private final class SpeechPCMQueue: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes = Data()
+    private var overflow = false
+    func append(_ data: Data) {
+        lock.lock(); defer { lock.unlock() }
+        if bytes.count + data.count > 480_000 { overflow = true; return }
+        bytes.append(data)
+    }
+    func take(end: Bool) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        if overflow { throw BridgeError(code: "speech_audio_overflow") }
+        let chunk = Data(bytes.prefix(end ? 480_000 : 48_000)); bytes.removeFirst(chunk.count)
+        return chunk
+    }
+}
+@MainActor private final class DesktopSpeechCapture {
+    private var engine: AVAudioEngine?
+    private var queue: SpeechPCMQueue?
+    private var timer: Timer?
+    private var lastRead = Date()
+    private(set) var owner: String?
+    func start(rate: Double, owner: String) throws {
+        stop()
+        let engine = AVAudioEngine(), queue = SpeechPCMQueue()
+        let input = engine.inputNode, source = input.outputFormat(forBus: 0)
+        guard source.sampleRate > 0, source.channelCount > 0,
+              let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: rate, channels: 1, interleaved: true),
+              let converter = AVAudioConverter(from: source, to: target) else { throw BridgeError(code: "microphone_unavailable") }
+        input.installTap(onBus: 0, bufferSize: 4096, format: source) { buffer, _ in
+            let count = AVAudioFrameCount(ceil(Double(buffer.frameLength) * rate / source.sampleRate)) + 32
+            guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: count) else { return }
+            var consumed = false
+            var error: NSError?
+            converter.convert(to: output, error: &error) { _, status in
+                if consumed { status.pointee = .noDataNow; return nil }
+                consumed = true; status.pointee = .haveData; return buffer
+            }
+            guard error == nil, let data = output.audioBufferList.pointee.mBuffers.mData else { return }
+            queue.append(Data(bytes: data, count: Int(output.frameLength) * 2))
+        }
+        do { try engine.start() } catch { input.removeTap(onBus: 0); throw BridgeError(code: "microphone_unavailable") }
+        self.engine = engine; self.queue = queue; self.owner = owner; lastRead = Date()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in if let self, Date().timeIntervalSince(self.lastRead) > 10 { self.stop() } }
+        }
+    }
+    func read(owner: String, end: Bool) throws -> [String: Any] {
+        guard self.owner == owner, let queue else { stop(); throw BridgeError(code: "speech_capture_expired") }
+        lastRead = Date()
+        if end { engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil }
+        do {
+            let bytes = try queue.take(end: end)
+            return ["audio": bytes.base64EncodedString()]
+        } catch { stop(); throw error }
+    }
+    func stop() {
+        timer?.invalidate(); timer = nil
+        engine?.stop(); engine?.inputNode.removeTap(onBus: 0); engine = nil
+        queue = nil; owner = nil
+    }
+}
 
 // 只在真实标题栏高度内接收拖动，不把整个 WebView 设为可拖动。
 private final class DesktopTitlebarDragView: NSView {
@@ -30,6 +105,12 @@ private final class DesktopTitlebarDragView: NSView {
     var onSettings: (() -> Void)?
     var storageDirectory: URL?
     var onStorageInstances: (([String: Any], @escaping () -> Bool) async throws -> [String: Any])?
+    private let speechCapture = DesktopSpeechCapture()
+    private var speechCaptureGeneration = 0
+    private func cancelSpeechCapture() {
+        speechCaptureGeneration += 1
+        speechCapture.stop()
+    }
     private var storageBusy = false
     private var storagePreview: (id: String, revision: String, logs: [DesktopStorageFile], packages: [DesktopStorageFile])?
     var onCodexAccountChange: ((String, String?, Bool, @escaping () -> Bool) async throws -> Void)?
@@ -504,9 +585,9 @@ private final class DesktopTitlebarDragView: NSView {
     func notifyLanguageRestartFailed() {
         webView?.evaluateJavaScript("window.dispatchEvent(new Event('hh-language-restart-failed'))", completionHandler: nil)
     }
-    func closeSync() { closeDeveloperTools(); stopPresence(); closeImagePreviews(); pets.close(); companion.close(); sync.close(); cancelAssets() }
+    func closeSync() { cancelSpeechCapture(); closeDeveloperTools(); stopPresence(); closeImagePreviews(); pets.close(); companion.close(); sync.close(); cancelAssets() }
     func stopCollector() async { await collector.stop() }
-    func close() { closeDeveloperTools(); stopPresence(); closeImagePreviews(); pets.close(); companion.close(); cancelAssets(); accounts.cancelLogin(); collector.cancel(); sync.close(); window?.close() }
+    func close() { cancelSpeechCapture(); closeDeveloperTools(); stopPresence(); closeImagePreviews(); pets.close(); companion.close(); cancelAssets(); accounts.cancelLogin(); collector.cancel(); sync.close(); window?.close() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if egoLite.isInstalling {
@@ -518,9 +599,10 @@ private final class DesktopTitlebarDragView: NSView {
         }
         return .terminateNow
     }
-    func applicationWillTerminate(_ notification: Notification) { closeDeveloperTools(); pets.close(); companion.close(); collector.cancel(); sync.close() }
+    func applicationWillTerminate(_ notification: Notification) { cancelSpeechCapture(); closeDeveloperTools(); pets.close(); companion.close(); collector.cancel(); sync.close() }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard webView === self.webView else { return }
+        cancelSpeechCapture()
         companionPageReady = false; visibleTaskId = nil; visibleConversationId = nil; sync.close(); cancelAssets()
     }
     /// WKWebView only opens a file picker for `<input type="file">` through this delegate.
@@ -941,6 +1023,21 @@ private final class DesktopTitlebarDragView: NSView {
             return try await handler(self, action, input["input"] as? [String: Any] ?? [:])
         }
         switch method {
+        case "speechCaptureStart":
+            cancelSpeechCapture()
+            let revision = identity.revision, generation = speechCaptureGeneration
+            guard let rate = input["sampleRate"] as? Double, [16000.0, 24000.0].contains(rate) else { throw BridgeError(code: "invalid_request") }
+            let allowed = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                let reply = SpeechPermissionReply(continuation)
+                AVCaptureDevice.requestAccess(for: .audio) { reply.finish($0) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { reply.finish(false) }
+            }
+            guard revision == identity.revision, generation == speechCaptureGeneration else { throw BridgeError(code: "speech_capture_cancelled") }
+            guard allowed else { throw BridgeError(code: "microphone_permission_denied") }
+            try speechCapture.start(rate: rate, owner: revision)
+            return NSNull()
+        case "speechCaptureRead": return try speechCapture.read(owner: identity.revision, end: input["end"] as? Bool == true)
+        case "speechCaptureStop": cancelSpeechCapture(); return NSNull()
         case "egoLiteStatus", "egoLiteInstall", "egoLiteOpen":
             if method == "egoLiteInstall" { try await egoLite.install() }
             if method == "egoLiteOpen" { try await egoLite.open() }
@@ -1450,6 +1547,7 @@ private final class DesktopTitlebarDragView: NSView {
             pendingBudgetPage = false
             companion.hideForIdentityChange()
             companion.resetIdentity()
+            cancelSpeechCapture()
             pets.identityChanged()
         }
         if collectNotifications, input["action"] as? String == "session" {

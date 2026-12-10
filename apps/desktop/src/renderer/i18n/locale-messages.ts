@@ -1,4 +1,28 @@
 export const zhCN = {
+  'desktop.speech.inputMode': '语音输入模式',
+  'desktop.speech.realtimeShort': '实时',
+  'desktop.speech.realtimeHint': '实时转写：说话时同步显示文字',
+  'desktop.speech.dictationHint': '听写：结束录音后一次性转为文字',
+  'desktop.speech.startingHint': '正在连接语音服务并准备麦克风，可取消',
+  'desktop.speech.finishingHint': '正在处理最后一段语音，请稍候',
+  'desktop.speech.recordingHint': '麦克风正在录音；停止可保留文字，箭头可完成并发送',
+  'desktop.speech.dictation': '听写',
+  'desktop.speech.realtime': '实时转写',
+  'desktop.speech.start': '开始语音输入',
+  'desktop.speech.cancel': '取消录音',
+  'desktop.speech.recording': '正在录音',
+  'desktop.speech.starting': '正在准备录音…',
+  'desktop.speech.finishing': '正在完成转写…',
+  'desktop.speech.stop': '停止录音并保留文字',
+  'desktop.speech.send': '完成转写并发送',
+  'desktop.speech.failed': '语音转写失败，已有文字已保留，请重试。',
+  'desktop.speech.permissionFailed': '无法开始录音，请检查麦克风权限和语音模型配置。',
+  'desktop.speech.noSpeech': '没有识别到语音，请重新录音。',
+  'desktop.speech.read': '朗读回答',
+  'desktop.speech.stopReading': '停止朗读',
+  'desktop.speech.preparingAudio': '正在生成朗读音频，点击可停止',
+  'desktop.speech.readFailed': '朗读失败，请检查语音模型、音色及服务权限。',
+
   'agentStyle.entryHint': '选择基础语气，微调回复方式',
   'agentStyle.characteristics': '表达细节',
   'agentStyle.levelHint.default': '沿用所选基础风格的设置',
@@ -2995,6 +3019,34 @@ export function isMessageKey(key: string): key is MessageKey {
 }
 
 export const en = {
+  'desktop.speech.inputMode': 'Voice input mode',
+  'desktop.speech.realtimeShort': 'Live',
+  'desktop.speech.realtimeHint': 'Live transcription: text appears as you speak',
+  'desktop.speech.dictationHint': 'Dictation: transcribe after you stop recording',
+  'desktop.speech.startingHint':
+    'Connecting to speech service and preparing microphone. You can cancel.',
+  'desktop.speech.finishingHint': 'Processing the last part of your recording. Please wait.',
+  'desktop.speech.recordingHint':
+    'Microphone is recording. Stop to keep text, or use the arrow to finish and send.',
+  'desktop.speech.dictation': 'Dictation',
+  'desktop.speech.realtime': 'Live transcription',
+  'desktop.speech.start': 'Start voice input',
+  'desktop.speech.cancel': 'Cancel recording',
+  'desktop.speech.recording': 'Recording',
+  'desktop.speech.starting': 'Preparing microphone…',
+  'desktop.speech.finishing': 'Finishing transcription…',
+  'desktop.speech.stop': 'Stop and keep text',
+  'desktop.speech.send': 'Finish transcription and send',
+  'desktop.speech.failed': 'Transcription failed. Existing text was kept. Try again.',
+  'desktop.speech.permissionFailed':
+    'Could not start recording. Check microphone permission and the speech configuration.',
+  'desktop.speech.noSpeech': 'No speech was recognized. Try recording again.',
+  'desktop.speech.read': 'Read answer aloud',
+  'desktop.speech.stopReading': 'Stop reading',
+  'desktop.speech.preparingAudio': 'Preparing speech. Click to stop.',
+  'desktop.speech.readFailed':
+    'Could not read aloud. Check the speech model, voice and service access.',
+
   'agentStyle.entryHint': 'Choose a voice and fine-tune replies',
   'agentStyle.characteristics': 'Characteristics',
   'agentStyle.levelHint.default': 'Use the selected base style’s setting',
