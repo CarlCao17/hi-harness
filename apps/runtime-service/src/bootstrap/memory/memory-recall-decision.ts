@@ -12,7 +12,7 @@ type RecallInput = Parameters<AssessRecall>[1];
 type RecallRuntime = Pick<ConfiguredRuntimeHost, 'list' | 'nativeInferenceModels' | 'complete'>;
 const recallAnswers = z.record(z.string(), z.enum(['record', 'trash']));
 
-export function createMainMemoryAssessor(options: {
+export function createChatMemoryAssessor(options: {
   selection(context: RequestContext): Promise<string | null | undefined>;
   runtimes: RecallRuntime | undefined;
   assessConfigured(

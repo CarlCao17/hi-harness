@@ -69,6 +69,9 @@ export interface RuntimeProfileConfiguration extends RuntimeProfile {
   nativeSessionScope?: 'thread' | 'conversation-model';
   referenceSource?: import('@hh/contracts').SessionReferenceSource & {
     open(): import('@hh/harness-adapter').Harness | Promise<import('@hh/harness-adapter').Harness>;
+    provider?(
+      resource: () => Promise<import('@hh/harness-adapter').Harness>,
+    ): import('@hh/contracts').SessionReferenceProvider;
   };
   resourceEndpoint?: string;
   managedEntry?: boolean;

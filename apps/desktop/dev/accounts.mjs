@@ -111,15 +111,18 @@ export function desktopAccounts(
       return null;
     }
   }
-  async function upstream(identity, path, method = 'GET', body, signal) {
+  async function upstream(identity, path, method = 'GET', body, signal, authorizeInstall = false) {
+    const pluginPackageRequest =
+      method === 'POST' && (path === '/v1/plugins/install' || path === '/v1/plugins/update');
     const dshInstall = method === 'POST' && path === '/v1/harness-installations/dsh/install';
     const antigravityInstall =
       method === 'POST' && path === '/v1/harness-installations/antigravity/install';
-    const send = dshInstall || antigravityInstall ? postCliInstall : fetch;
+    const send = pluginPackageRequest || dshInstall || antigravityInstall ? postCliInstall : fetch;
     const response = await send(new URL(path, connection.url), {
       method,
       headers: {
         'content-type': 'application/json',
+        ...(authorizeInstall ? { 'x-hh-install-credential': initial.token } : {}),
         ...(identity
           ? { authorization: 'Bearer ' + identity.token, 'x-agent-id': identity.agentId }
           : {}),
@@ -129,13 +132,15 @@ export function desktopAccounts(
       signal:
         signal ??
         AbortSignal.timeout(
-          dshInstall
-            ? 50 * 60_000
-            : method === 'POST' && path.startsWith('/v1/harness-installations/')
-              ? 1_200_000
-              : method === 'POST' && path.endsWith('/reconnect')
-                ? 600_000
-                : 120_000,
+          pluginPackageRequest
+            ? 1_900_000
+            : dshInstall
+              ? 50 * 60_000
+              : method === 'POST' && path.startsWith('/v1/harness-installations/')
+                ? 1_200_000
+                : method === 'POST' && path.endsWith('/reconnect')
+                  ? 600_000
+                  : 120_000,
         ),
     });
     const value = await response.json();
@@ -421,6 +426,8 @@ export function desktopAccounts(
           const runtimeProfileRoute =
             (request.method === 'POST' &&
               [
+                '/v1/plugins/install',
+                '/v1/plugins/update',
                 '/v1/harness-installations/codex/select',
                 '/v1/harness-installations/codex/update',
               ].includes(target)) ||
@@ -431,7 +438,7 @@ export function desktopAccounts(
                 '/v1/harness-installations/codex?view=selected',
               ].includes(target)) ||
             (request.method === 'GET' &&
-              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|dsh)\/status|dsh\/setup)$/.test(
+              /^\/v1\/harness-installations\/(?:(?:pi|codex|openclaw|opencode|antigravity|claude-code|dsh)\/status|dsh\/setup)$/.test(
                 target,
               )) ||
             (request.method === 'POST' &&
@@ -465,20 +472,33 @@ export function desktopAccounts(
             throw error('forbidden', 403);
           thisIdentity();
           let credential = identity;
+          const pluginPackageRequest =
+            request.method === 'POST' &&
+            (target === '/v1/plugins/install' || target === '/v1/plugins/update');
+          let authorizeInstall = false;
           if (
             ownsManagementTarget &&
             installedHost &&
             !identity.local &&
-            (target === '/v1/harness-installations' ||
+            (pluginPackageRequest ||
+              target === '/v1/harness-installations' ||
               target.startsWith('/v1/harness-installations/')) &&
             !target.endsWith('/connect')
           ) {
             await upstream(identity, '/v1/auth/session');
             thisIdentity();
             if (!active || generation !== requestedGeneration) throw error('identity_changed', 409);
-            credential = initial;
+            if (pluginPackageRequest) authorizeInstall = true;
+            else credential = initial;
           }
-          const value = await upstream(credential, target, request.method, body);
+          const value = await upstream(
+            credential,
+            target,
+            request.method,
+            body,
+            undefined,
+            authorizeInstall,
+          );
           if (retired.has(previous) || generation !== requestedGeneration)
             throw error('identity_changed', 409);
           send(200, value);

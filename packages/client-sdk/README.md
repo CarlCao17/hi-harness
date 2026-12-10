@@ -120,3 +120,9 @@ task(taskId) 通过 GET /v1/tasks/:taskId 读取单条可见任务及其 revisio
 `modelUsage(query)` 转发可选 source=user/background/unknown，保持原日期和账号隔离。
 
 技能客户端用 `syncSkills(sourceId)` 同步发行提供的来源，读取和删除时使用列表中的 `source` 与安装名。
+
+`hh install <package>[@version]` 调用 `chat.installPlugin(spec, allow?)`。主聊直接提交安装命令使用 `installPluginFromChat(conversationId, text, clientMessageId)`。两个入口均不自动重试。权限和包格式见[插件指南](../../docs/zh/developers/plugin.md)。
+
+`hh update [package] [--check]` 调用 `chat.updatePlugins({ name, checkOnly, allow })`，输出逐包结果。主聊使用 `updatePluginsFromChat(conversationId, text, clientMessageId)`。省略包名时处理当前助手的全部 npm 插件，`--check` 只查询版本。
+
+终端和主聊使用 `--allow=权限1,权限2` 显式授予单个包所需的权限。批量更新遇到新增权限会返回 `approval_required` 和 `requiredPermissions`。核对后按包重试。

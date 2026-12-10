@@ -1,4 +1,5 @@
 import {
+  pluginPermissionsSchema,
   ReplyStyleChangeSchema,
   OutputSettingsUpdateSchema,
   OutputPresenceSchema,
@@ -870,7 +871,79 @@ export class PluginController {
     return this.host();
   }
   @Get('catalog') async catalog(@Req() request: GatewayRequest) {
-    return (await this.manage(request)).catalog();
+    const host = await this.manage(request);
+    await host.initialize(request.context);
+    return host.catalog(request.context);
+  }
+  @Post('install')
+  @HttpCode(200)
+  async install(@Req() request: GatewayRequest) {
+    return this.packageCommand(request, 'install');
+  }
+  @Post('update')
+  @HttpCode(200)
+  async update(@Req() request: GatewayRequest) {
+    return this.packageCommand(request, 'update');
+  }
+  private async packageCommand(request: GatewayRequest, action: 'install' | 'update') {
+    const host = await this.manage(request);
+    const deps = this.gateway.dependencies!;
+    const credential =
+      request.headers['x-hh-install-credential'] ?? request.headers.authorization!.slice(7);
+    if (
+      typeof credential !== 'string' ||
+      !(await deps.canManageInstallations?.(request.context, credential))
+    )
+      throw new ApplicationError(
+        'forbidden',
+        'Installing code requires Runtime installation privileges',
+      );
+    const input = await body(request, 4096);
+    const { spec, conversationId, clientMessageId, text } = input;
+    const allow =
+      input.allow === undefined ? undefined : pluginPermissionsSchema.safeParse(input.allow).data;
+    if (input.allow !== undefined && !allow)
+      throw new ApplicationError('invalid_request', 'Invalid plugin grants');
+    if (
+      action === 'update' &&
+      Object.keys(input).every((key) => key === 'name' || key === 'checkOnly' || key === 'allow')
+    ) {
+      const { name, checkOnly } = input;
+      if (
+        (name !== undefined && typeof name !== 'string') ||
+        (checkOnly !== undefined && typeof checkOnly !== 'boolean')
+      )
+        throw new ApplicationError(
+          'invalid_request',
+          'Expected a package name and optional checkOnly flag',
+        );
+      return host.update(request.context, {
+        ...(allow && { allow }),
+        ...(name !== undefined && { name }),
+        ...(checkOnly !== undefined && { checkOnly }),
+      });
+    }
+    if (
+      action === 'install' &&
+      Object.keys(input).every((k) => k === 'allow' || k === 'spec') &&
+      typeof spec === 'string'
+    )
+      return host.install(request.context, spec, allow);
+    if (
+      Object.keys(input).length === 3 &&
+      typeof text === 'string' &&
+      typeof conversationId === 'string' &&
+      typeof clientMessageId === 'string' &&
+      deps.runPluginCommandFromChat
+    ) {
+      await deps.runPluginCommandFromChat(
+        request.context,
+        { text, conversationId, clientMessageId },
+        action,
+      );
+      return {};
+    }
+    throw new ApplicationError('invalid_request', 'Invalid plugin command');
   }
   @Get('ui') async ui(@Req() request: GatewayRequest) {
     const url = new URL(request.url!, 'http://localhost');

@@ -40,6 +40,12 @@ export interface GatewayDependencies {
   status: GatewayStatus;
   debug?: boolean;
   plugins?: PluginHost;
+  canManageInstallations?(context: RequestContext, bearer: string): Promise<boolean>;
+  runPluginCommandFromChat?(
+    context: RequestContext,
+    input: { conversationId: string; clientMessageId: string; text: string },
+    action: 'install' | 'update',
+  ): Promise<void>;
   pets?: import('@hh/plugin-sdk').PetCatalogPort;
   resolvePetArchive?(
     context: RequestContext,

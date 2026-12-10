@@ -32,10 +32,14 @@
     "zod": "4.1.12",
     "@hh/fs": "workspace:*",
     "fflate": "0.8.2",
-    "sax": "1.6.1"
+    "sax": "1.6.1",
+    "semver": "7.8.6",
+    "ws": "8.22.0"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
-    "@types/sax": "1.2.7"
+    "@types/sax": "1.2.7",
+    "@types/semver": "7.8.0",
+    "@types/ws": "8.18.2"
   }
 }

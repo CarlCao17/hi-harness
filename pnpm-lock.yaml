@@ -285,6 +285,12 @@ importers:
       sax:
         specifier: 1.6.1
         version: 1.6.1
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
+      ws:
+        specifier: 8.22.0
+        version: 8.22.0
       zod:
         specifier: 4.1.12
         version: 4.1.12
@@ -295,6 +301,12 @@ importers:
       "@types/sax":
         specifier: 1.2.7
         version: 1.2.7
+      "@types/semver":
+        specifier: 7.8.0
+        version: 7.8.0
+      "@types/ws":
+        specifier: 8.18.2
+        version: 8.18.2
   packages/contracts:
     dependencies:
       zod:
@@ -1274,6 +1286,15 @@ importers:
         specifier: 4.1.12
         version: 4.1.12
   packages/harness-driver-antigravity:
+    dependencies:
+      "@hh/harness-adapter":
+        specifier: workspace:*
+        version: link:../harness-adapter
+    devDependencies:
+      "@types/node":
+        specifier: 22.20.5
+        version: 22.20.5
+  packages/harness-driver-claude-code:
     dependencies:
       "@hh/harness-adapter":
         specifier: workspace:*
@@ -2993,6 +3014,9 @@ packages:
   "@types/sax@1.2.7":
     resolution:
       integrity: sha512-rO73L89PJxeYM3s3pPPjiPgVVcymqU490g0YO5n5By0k2Erzj6tay/4lr1CHAAU4JyOWd1rpQ8bCf6cZfHU96A==
+  "@types/semver@7.8.0":
+    resolution:
+      integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==
   "@opentelemetry/api@1.10.0":
     resolution:
       integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==
@@ -5902,6 +5926,7 @@ snapshots:
   "@types/sax@1.2.7":
     dependencies:
       "@types/node": 22.20.5
+  "@types/semver@7.8.0": {}
   "@opentelemetry/api@1.10.0": {}
   "@opentelemetry/context-async-hooks@3.0.0(@opentelemetry/api@1.10.0)":
     dependencies:

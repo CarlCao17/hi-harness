@@ -19,7 +19,7 @@ import {
   type ChannelErrorCode,
 } from '@hh/contracts';
 import { singleApplication, type ChannelRegistration } from '@hh/plugin-sdk';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { createLogger } from '@hh/observability';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ChannelHost } from './api.js';
@@ -64,6 +64,13 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
     ).map((d) => [d.manifest.id, d]),
   );
   for (const deployment of deployments.values()) deps.registry?.register(deployment);
+  // Dynamic deployments belong to one assistant. Never publish them to the distribution registry.
+  const mounted = new Map<string, ReturnType<typeof singleApplication>>();
+  const retiring = new Set<string>();
+  const packageKey = (context: RequestContext, pluginId: string) =>
+    JSON.stringify([dataScopeKey(context.scope), context.principalId, pluginId]);
+  const deploymentFor = (context: RequestContext, pluginId: string) =>
+    deployments.get(pluginId) ?? mounted.get(packageKey(context, pluginId));
   function register(registration: ChannelRegistration) {
     const { connectionId: id, pollingGroups, syncGroups, plugin } = registration;
     if (registrations.has(id)) throw new Error('duplicate_connection');
@@ -123,6 +130,7 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
     const scope = registration?.scope;
     return (
       registration !== undefined &&
+      !retiring.has(id) &&
       deps.registry?.policy(registration.plugin.manifest.id)?.enabled !== false &&
       (!registration.principalId || registration.principalId === context.principalId) &&
       (!scope || dataScopeKey(scope) === dataScopeKey(context.scope))
@@ -224,7 +232,7 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
     id: string,
     presentation?: ChannelPresentation,
   ) {
-    const deployment = deployments.get(pluginId);
+    const deployment = deploymentFor(context, pluginId);
     if (!deployment || deps.registry?.policy(pluginId)?.enabled === false)
       throw new ChannelError('unsupported');
     const registration = deployment.bind(context, applicationId, id);
@@ -717,6 +725,73 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
       options?: ConnectionStart,
     ): Promise<ChannelConnection>;
   } = {
+    async mountPackage(context, plugin, restore) {
+      const pluginId = plugin.manifest.id;
+      const address = packageKey(context, pluginId);
+      if (closed || deployments.has(pluginId) || mounted.has(address))
+        throw new ChannelError('invalid_input');
+      const id = 'npm-' + createHash('sha256').update(address).digest('hex').slice(0, 40);
+      const registration: ChannelRegistration = {
+        connectionId: id,
+        scope: context.scope,
+        principalId: context.principalId,
+        plugin,
+        ...(plugin.authorization && { authorization: plugin.authorization }),
+      };
+      const deployment = singleApplication({ registration, async close() {} });
+      register(registration);
+      mounted.set(address, deployment);
+      async function stop() {
+        if (mounted.get(address) !== deployment) return;
+        const identity = key(context, id);
+        retiring.add(id);
+        try {
+          if (closed) return;
+          cancelConnectionRetry(identity);
+          for (const [attempt, owner] of startingConnections)
+            if (owner.identity === identity) attempt.abort();
+          active.get(identity)?.abort.abort();
+          await cancelAuthorization(context, id);
+          await serial(context, id, async () => {
+            cancelConnectionRetry(identity);
+            const entry = active.get(identity);
+            if (!entry) return;
+            entry.abort.abort();
+            await Promise.allSettled([...entry.calls]);
+            try {
+              await entry.adapter.stop(id);
+            } finally {
+              active.delete(identity);
+            }
+          });
+        } finally {
+          registrations.delete(id);
+          mounted.delete(address);
+          retiring.delete(id);
+        }
+      }
+      // Cold start uses restore() after all plugin hooks have been initialized.
+      try {
+        if (restore) {
+          const saved = await deps.storage.transaction(context, (tx) =>
+            tx.get<ChannelConnection>('connections', localId(context, id)),
+          );
+          if (saved && (saved.value.state === 'connected' || saved.value.state === 'connecting')) {
+            try {
+              await host.connect(context, id);
+            } catch (error) {
+              // A failed replacement must not turn the previous user's connection off.
+              await save(context, saved.value);
+              throw error;
+            }
+          }
+        }
+        return { stop };
+      } catch (error) {
+        await stop();
+        throw error;
+      }
+    },
     async applications(context, query = {}) {
       let cursors: Record<string, string> | undefined;
       if (query.cursor) {
@@ -733,7 +808,7 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
         )
           throw new ChannelError('invalid_input');
       }
-      const installed = [...deployments.values()].filter(
+      const installed = [...deployments.values(), ...mounted.values()].filter(
         (d) =>
           (!cursors || Object.hasOwn(cursors, d.manifest.id)) &&
           deps.registry?.policy(d.manifest.id)?.enabled !== false &&
@@ -768,7 +843,7 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
       };
     },
     async add(context, pluginId, applicationId, identity) {
-      const deployment = deployments.get(pluginId);
+      const deployment = deploymentFor(context, pluginId);
       if (
         !deployment ||
         deps.registry?.policy(pluginId)?.enabled === false ||
@@ -957,7 +1032,7 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
               )?.preparation;
               return {
                 ...connection,
-                ...(!deployments.get(connection.pluginId)!.registration
+                ...(!deploymentFor(context, connection.pluginId)?.registration
                   ? { supportsAdditionalAccounts: true }
                   : {}),
                 ...(adapter &&
@@ -1337,12 +1412,21 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
           await adapter?.stop(id);
           await Promise.allSettled([...entry.calls]);
           active.delete(identity);
+          // An npm package can carry another copy of the contracts module.
+          const packageAuthorizationError =
+            mounted.has(packageKey(context, plugin.manifest.id)) &&
+            error instanceof Error &&
+            error.name === 'ChannelError' &&
+            'code' in error &&
+            (error.code === 'unauthorized' || error.code === 'insufficient_scope')
+              ? error.code
+              : undefined;
           const code =
             entry.connection.lastError === 'unauthorized'
               ? 'unauthorized'
               : error instanceof ChannelError
                 ? error.code
-                : 'unavailable';
+                : (packageAuthorizationError ?? 'unavailable');
           if (initialIdentity) throw new ChannelError(code);
           await save(context, {
             ...connection,
@@ -1558,7 +1642,7 @@ export function createChannelHost(deps: ChannelHostDependencies): ChannelHost {
             );
             if (closed) return;
             let prefetchedPresentation: ChannelPresentation | undefined;
-            const deployment = deployments.get(registration.plugin.manifest.id);
+            const deployment = deploymentFor(context, registration.plugin.manifest.id);
             if (
               initial &&
               registration.applicationId &&

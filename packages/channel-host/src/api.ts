@@ -23,6 +23,11 @@ import type {
   PluginHttpResponse,
 } from '@hh/contracts';
 export interface ChannelHost {
+  mountPackage(
+    context: RequestContext,
+    plugin: import('@hh/plugin-sdk').PackageChannel,
+    restore: boolean,
+  ): Promise<import('@hh/plugin-sdk').PluginLifecycle>;
   applications(
     context: RequestContext,
     query?: ChannelCatalogQuery,

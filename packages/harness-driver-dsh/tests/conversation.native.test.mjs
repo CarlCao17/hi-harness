@@ -127,5 +127,17 @@ test(
     assert.match(JSON.stringify(requests[1].at(-1)), /revision-1/);
     assert.match(JSON.stringify(requests[3].at(-1)), /revision-2/);
     await sdk.closeSession(resumed.id);
+    const reference = await sdk.readReference(session.nativeId);
+    // DSH persists consecutive ACP text blocks as a single native user message.
+    const instructions = 'Runtime instructions:\n' + sessionOptions.systemPrompt + '\n\n';
+    assert.deepEqual(
+      reference.messages.map(({ role, text }) => [role, text]),
+      [
+        ['user', instructions + 'Check the DSH fixture.'],
+        ['assistant', 'response-1'],
+        ['user', instructions + 'Continue with the prior answer.'],
+        ['assistant', 'response-2'],
+      ],
+    );
   },
 );

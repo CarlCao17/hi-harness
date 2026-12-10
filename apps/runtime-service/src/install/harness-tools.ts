@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { readLocalCodexLogin } from '@hh/credentials';
 import {
   installableHarnessKinds,
+  pluginPackageSpec,
   isInstallableHarnessKind,
   type CodexInstallationStatus,
   type InstallableHarnessKind,
@@ -59,13 +60,15 @@ export async function acpEntryIdentity(
 export type InstallKind = InstallableHarnessKind;
 // Keep the original four installable statuses while including optional drivers selected by the distribution.
 export const harnessKinds = installableHarnessKinds.filter(
-  (kind) => (kind !== 'dsh' && kind !== 'antigravity') || selectedHarnesses().includes(kind),
+  (kind) =>
+    (kind !== 'dsh' && kind !== 'antigravity' && kind !== 'claude-code') ||
+    selectedHarnesses().includes(kind),
 );
 type ManagedInstallKind = 'pi' | 'opencode' | 'openclaw' | 'dsh' | 'antigravity';
 type Entry = { command: string; args: string[] };
 const direct = (command: string): Entry => ({ command, args: [] });
 const executableNames = (kind: InstallKind): readonly string[] =>
-  kind === 'antigravity' ? ['agy', 'antigravity'] : [kind];
+  kind === 'antigravity' ? ['agy', 'antigravity'] : kind === 'claude-code' ? ['claude'] : [kind];
 const versions: Record<ManagedInstallKind, string> = {
   dsh: '0.2.2-rc.5',
   pi: '1.5.2',
@@ -129,6 +132,86 @@ async function fetchArchive(
     throw new Error('harness_install_integrity');
 }
 
+async function downloadNpm(scratch: string) {
+  // A packaged Runtime can supply Node without npm. Bootstrap the official installer in scratch.
+  const archive = join(scratch, 'npm.tgz');
+  await fetchArchive(
+    'https://registry.npmjs.org/npm/-/npm-11.9.0.tgz',
+    archive,
+    'BBZoU926FCypj4b7V7ElinxsWcy4Kss88UG3ejFYmKyq7Uc5XnT34Me2nEhgCOaL5qY4HvGu5aI92C4OYd7NaA==',
+    'sha512',
+  );
+  await exec(systemTool('tar'), ['-xf', archive, '-C', scratch], {
+    env: installEnvironment(scratch),
+    windowsHide: true,
+  });
+  return join(scratch, 'package/bin/npm-cli.js');
+}
+
+async function npmInstaller(scratch: string, local?: string) {
+  const npm = local ?? (await downloadNpm(scratch));
+  async function installWith(node: string, prefix: string, packages: string[]) {
+    await exec(node, [npm, 'install', '--no-audit', '--no-fund', '--prefix', prefix, ...packages], {
+      cwd: scratch,
+      env: {
+        ...installEnvironment(scratch),
+        PATH: dirname(node) + delimiter + (process.env.PATH ?? ''),
+        npm_config_userconfig: devNull,
+        npm_config_globalconfig: join(scratch, 'npm-global-config'),
+        npm_config_cache: join(scratch, 'npm-cache'),
+      },
+      timeout: 900000,
+      windowsHide: true,
+      maxBuffer: 4000000,
+    });
+  }
+  return installWith;
+}
+
+export async function latestPluginVersion(name: string, registry = 'https://registry.npmjs.org/') {
+  if (pluginPackageSpec(name)?.name !== name) throw new Error('Invalid registry package name');
+  const response = await fetch(new URL(name + '/latest', registry), {
+    headers: { accept: 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error('Could not read npm latest version');
+  const metadata = z
+    .object({ name: z.literal(name), version: z.string() })
+    .parse(await response.json());
+  return metadata.version;
+}
+
+export async function installPluginPackage(
+  spec: string,
+  target: string,
+  registry = 'https://registry.npmjs.org/',
+) {
+  const parsed = pluginPackageSpec(spec);
+  if (!parsed) throw new Error('Invalid registry package name');
+  await installPrivateDirectory(target, async (stage, scratch) => {
+    const local = join(
+      dirname(process.execPath),
+      windows ? '' : '../lib',
+      'node_modules/npm/bin/npm-cli.js',
+    );
+    const install = await npmInstaller(
+      scratch,
+      (await isLocalRegularFile(local)) ? local : undefined,
+    );
+    await install(process.execPath, stage, [
+      '--registry',
+      registry,
+      '--ignore-scripts',
+      '--no-bin-links',
+      '--omit=dev',
+      '--save-exact',
+      '--',
+      parsed.name + '@' + (parsed.version ?? 'latest'),
+    ]);
+  });
+}
+
 async function installPackage(kind: ManagedInstallKind, stage: string, scratch: string) {
   if (kind === 'antigravity') {
     const release = await antigravityRelease(platform);
@@ -166,34 +249,7 @@ async function installPackage(kind: ManagedInstallKind, stage: string, scratch: 
     });
     return;
   }
-  // A packaged Runtime can supply Node without npm. Bootstrap the official installer in scratch.
-  const archive = join(scratch, 'npm.tgz');
-  await fetchArchive(
-    'https://registry.npmjs.org/npm/-/npm-11.9.0.tgz',
-    archive,
-    'BBZoU926FCypj4b7V7ElinxsWcy4Kss88UG3ejFYmKyq7Uc5XnT34Me2nEhgCOaL5qY4HvGu5aI92C4OYd7NaA==',
-    'sha512',
-  );
-  await exec(systemTool('tar'), ['-xf', archive, '-C', scratch], {
-    env: installEnvironment(scratch),
-    windowsHide: true,
-  });
-  const npm = join(scratch, 'package/bin/npm-cli.js');
-  async function installWith(node: string, prefix: string, packages: string[]) {
-    await exec(node, [npm, 'install', '--no-audit', '--no-fund', '--prefix', prefix, ...packages], {
-      cwd: scratch,
-      env: {
-        ...installEnvironment(scratch),
-        PATH: dirname(node) + delimiter + (process.env.PATH ?? ''),
-        npm_config_userconfig: devNull,
-        npm_config_globalconfig: join(scratch, 'npm-global-config'),
-        npm_config_cache: join(scratch, 'npm-cache'),
-      },
-      timeout: 900000,
-      windowsHide: true,
-      maxBuffer: 4000000,
-    });
-  }
+  const installWith = await npmInstaller(scratch);
   if (kind === 'opencode')
     await installWith(process.execPath, stage, ['opencode-ai@' + versions.opencode]);
   else {
@@ -237,6 +293,23 @@ export async function probeHarnessVersion(entry: Entry) {
 export async function probeHarness(kind: InstallKind, entry: Entry, signal?: AbortSignal) {
   try {
     if (signal?.aborted) return;
+    if (kind === 'claude-code') {
+      return await withPrivateTempDirectory(async (cwd) => {
+        const env = installEnvironment(cwd);
+        const harness = createHarness('claude-code', {
+          cwd,
+          command: entry.command,
+          commandArgs: entry.args,
+          env,
+        });
+        try {
+          const info = await harness.describe();
+          return info.availability === 'ready' ? (info.version ?? undefined) : undefined;
+        } finally {
+          await harness.dispose();
+        }
+      });
+    }
     if (kind === 'pi' || kind === 'dsh' || kind === 'antigravity') {
       return await withPrivateTempDirectory(async (cwd) => {
         const env = installEnvironment(cwd);
@@ -348,7 +421,7 @@ export function createHarnessInstallations(
         yield direct(entry.command);
       if (saved.lastVerified && isAbsolute(saved.lastVerified)) yield direct(saved.lastVerified);
       if (saved.fallback && isAbsolute(saved.fallback)) yield direct(saved.fallback);
-    } else {
+    } else if (kind !== 'claude-code') {
       yield managedEntry(kind, root(kind));
       const otherVersions = (await listDirectories(tools))
         .filter((name) => {
@@ -388,6 +461,12 @@ export function createHarnessInstallations(
       if (windows && kind === 'dsh') {
         // A global npm install publishes a .cmd shim. Invoke its script with a host Node.
         const script = join(dir, 'node_modules/@deepseek-ai/dsh/lib/bin.js');
+        if (await isLocalRegularFile(script))
+          for (const nodeDir of directories)
+            yield { command: join(nodeDir, 'node.exe'), args: [script] };
+      }
+      if (windows && kind === 'claude-code') {
+        const script = join(dir, 'node_modules/@anthropic-ai/claude-code/cli.js');
         if (await isLocalRegularFile(script))
           for (const nodeDir of directories)
             yield { command: join(nodeDir, 'node.exe'), args: [script] };
@@ -465,7 +544,7 @@ export function createHarnessInstallations(
         continue;
       if (signal?.aborted) return;
       const version =
-        versionOnly && kind !== 'antigravity' && kind !== 'dsh'
+        versionOnly && kind !== 'antigravity' && kind !== 'dsh' && kind !== 'claude-code'
           ? kind === 'codex'
             ? await versionForStatus(entry.command)
             : await probeHarnessVersion(entry)
@@ -496,6 +575,8 @@ export function createHarnessInstallations(
         if (!supported) throw new Error('harness_install_unsupported');
         await selectCodexRelease(directory, null);
       }
+    } else if (kind === 'claude-code') {
+      throw new Error('harness_install_unsupported');
     } else {
       await installPrivateDirectory(root(kind), async (stage, scratch) => {
         await installPackage(kind, stage, scratch);

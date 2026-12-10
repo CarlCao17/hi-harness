@@ -42,18 +42,23 @@ export function createSessionReferenceService(options: {
     },
     async sources(context) {
       return (await options.providers(context)).map(
-        ({ id, label, urlOrigins, iconUrl, projects, searchable }) => ({
+        ({ id, label, urlOrigins, iconUrl, projects, searchable, profileId }) => ({
           id,
           label,
           ...(urlOrigins ? { urlOrigins } : {}),
           ...(iconUrl ? { iconUrl } : {}),
           ...(searchable ? { searchable } : {}),
+          ...(profileId ? { profileId } : {}),
           ...(projects ? { hasProjects: true } : {}),
         }),
       );
     },
-    async list(context, input) {
-      return (await provider(context, input.sourceId)).list(input.query ?? '', input.cursor);
+    async list(context, input, listOptions) {
+      return (await provider(context, input.sourceId)).list(
+        input.query ?? '',
+        input.cursor,
+        listOptions,
+      );
     },
     async projects(context, { sourceId, ...query }) {
       const source = await provider(context, sourceId);

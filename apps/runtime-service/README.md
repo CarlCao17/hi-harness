@@ -154,7 +154,7 @@ Pet 目录合并发行内置资源与 dataRoot 下账号隔离的导入资源；
 
 已观察且持久化的待处理记录在该 Agent 恢复时补收，并每 5 秒只读核对；不重新执行调查。重复完成回执不重复投递，暂停 Goal 保留结果等待恢复，终态 Goal 或原始父 Run 已取消时保留结果但不自动唤醒。进程退出不保证原生子任务继续执行；没有终态的任务保留待核实，不推断完成。系统维护的结果文件不要求模型创建索引。临时子线程的 Skill/cwd 和 hi harness 工具继承未因此得到保证，需分别验收。其他 Runtime 不自动启用此能力。
 
-会话 Prompt transform 在事件批次解析和目标过滤之后运行。主聊/旁聊提供 recallInput（用户文本或事件正文）自动检索，并将记忆与通知一起注入；Goal/任务会话不自动检索，保留记忆工具按需调用。旁聊只转换本轮输入和事件材料，通过 nativeInstruction 送入原生会话，不携带 hi harness 主聊的人设与历史。转换不改写 MessageView 或聊天气泡；完整与 continuation 使用同一次召回。原生 subagent 不新增独立召回或工具装配。
+会话 Prompt transform 在事件批次解析和目标过滤之后运行。主聊、旁聊与 Goal 会话自动召回当前账号的共享本地记忆并与通知一起注入；Goal 不再按 Goal ID 隔离记忆。旁聊只转换本轮输入和事件材料，通过 nativeInstruction 送入原生会话，不携带 hi harness 主聊的人设与历史。转换不改写 MessageView 或聊天气泡；完整与 continuation 使用同一次召回。原生 subagent 不新增独立召回或工具装配。
 
 默认流程为关键词＋向量＋图谱混合召回，再调用宿主 JEV 剔除高置信不相关候选。LLM 只做图谱抽取，默认跟随模型设置中的 Runtime / 自定义模型；图谱和 JEV 不提供关闭开关。缺失模型、登录或供应商失败明确报告状态，保留原文。接口及实测边界见 [Memory API](../../docs/api/memory-store.md)。
 
@@ -171,6 +171,8 @@ Runtime Service 在 startWithProvider 装配进程内 Debug Trace，并在有/�
 自动注入预算为每个 query 合计不超过 3000 token：最终包装、来源、相对引用和正文一起用 UTF-8 字节保守上界检查，另留32 token框架余量，不冒充模型精确分词。短正文完整展开，长正文只附精简片段，使用 memory_get 的 local/<memoryId> 或 remote/memory/<file>.md 相对引用按需读取。两路合并全文去重后统一取置信度 >0.7 的 Top3，不各取三条。
 
 `memory_remember_preference` 只接受可信主聊人类触发与该消息中的连续原话。生成服务在原记忆事务内维护证据、已生效条目及 USER.md 投影，返回 active/unchanged 之前确认文件提交。档案的手工资料按读取版本保存，已生效偏好通过记忆条目的版本化更正和忘记更新。
+
+主聊收到用户请求时，自动召回排除 `source.kind=original` 的原文。Agent 可以按需调用 `memory_search_originals` 查找历史消息，每条返回最多 200 字符，单次搜索结果最多 3000 字符。Agent 在同一轮用返回的 `readPath` 调用 `memory_get` 时，默认读取匹配消息和同一会话前后各最多两条消息。相邻消息各最多 200 字符，合计最多 3000 字符。多条消息打包在同一文档里时，按带时间和发言人的消息头分隔。跨文档读取需要来源的 `conversationId` 和 `occurredAt`，并区分事件与会话；缺少这些信息时不跨文档补全。显式指定 `from` 或 `lines` 时按原文档行号读取。
 
 `memory_get` 的读取由 Runtime Service 按相对引用分流：`local/<memoryId>` 在当前账号/Agent 的 Memory Store 鉴权读取，`remote/memory/<file>.md` 交给已启用的远端插件。不会把本地路径送给远端；未装配远端时明确报不可用。自动注入仍只用三条合并结果，读取工具按需分页获取全文。
 
@@ -216,3 +218,11 @@ resolvePetArchive 由可信发行提供并传给 Gateway，通用服务不实现
 可通过 `RuntimeServiceDependencies.diagnosticReporter` 注册桌面自动诊断适配器。未注册时不创建接收队列或启动交付。注册后，Runtime 按当前身份、安装 ID 和报告 ID 将交接回执原子持久化到数据目录，恢复未完成的幂等文件交付和待准备的崩溃通知。文件与通知独立处理；通知先标记尝试再发送，失败或进程退出后不自动重发。保留最近七天的事故与回执；同一安装的成功文件上传按 UTC 日控制在 50 MiB，升级当日合并该安装旧版已用额度，重复交接不重复计费。详细版升级沿用首次事故 ID。
 
 发行可在启动时读取旧 Profile 配置并提供迁移函数。Runtime 在恢复主聊前执行该函数。
+
+## npm 扩展安装与更新
+
+`hh install <包名>[@精确版本]` 和主聊直接提交的安装指令共用 Gateway 安装入口。服务端复用执行器安装权限，使用私有暂存目录和隔离的 npm 配置，禁用生命周期脚本。包安装到数据根目录的 `plugins/npm/<UUID>` 下，按账号和 Agent 在插件设置中记录版本与目录标识。仅安装可信代码。示例见[插件指南](../../docs/zh/developers/plugin.md)。
+
+`hh update [包名] [--check]` 仅在收到命令时查询当前助手已安装 npm 插件的 `latest` 版本。`--check` 只检查，默认热更新到更高版本。主聊按包展示结果，重复提交相同消息 ID 不重复执行。发行方注入自定义 `installPluginPackage` 时，需要同时提供 `latestPluginVersion` 才能启用更新，防止私有包名外发到公共 npm。
+
+`hh install` 支持扩展和渠道。Runtime 向 PluginHost 提供按助手挂载渠道的入口，ChannelHost 管理连接和授权。`--allow=权限1,权限2` 只适用于按包安装或更新。批量更新需要额外权限的插件返回 `approval_required`，恢复旧实例失败返回 `restore_failed`。

@@ -369,7 +369,7 @@ export async function createHarnessRuntime(
       const preparedInput = await preparePromptInput(
         input.context.instruction,
         input.context.agentDefinition?.workspace,
-        info.capabilities,
+        info,
       );
       if (preparedInput.kind === 'rejected') {
         const receipt: RuntimeRunHandle = {

@@ -111,17 +111,19 @@ const transport: ChatTransport = {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
       signal: AbortSignal.timeout(
-        path.startsWith('/v1/harness-installations')
-          ? method === 'GET'
-            ? 60_000
-            : path === '/v1/harness-installations/dsh/install'
-              ? 50 * 60_000
-              : 1_200_000
-          : method === 'GET'
-            ? 15_000
-            : path.endsWith('/reconnect')
-              ? 600_000
-              : 120_000,
+        path === '/v1/plugins/install' || path === '/v1/plugins/update'
+          ? 1_900_000
+          : path.startsWith('/v1/harness-installations')
+            ? method === 'GET'
+              ? 60_000
+              : path === '/v1/harness-installations/dsh/install'
+                ? 50 * 60_000
+                : 1_200_000
+            : method === 'GET'
+              ? 15_000
+              : path.endsWith('/reconnect')
+                ? 600_000
+                : 120_000,
       ),
     });
     if (!response.ok) {

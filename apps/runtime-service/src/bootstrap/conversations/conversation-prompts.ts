@@ -44,6 +44,27 @@ export async function transformConversationPrompt(
   pack = { ...pack, ...(feedback.stage ? { backgroundBudgetStage: feedback.stage } : {}) };
   const previous = input.messages.filter((message) => message.seq < input.trigger.seq).at(-1);
   const recent = previous ? Array.from(previous.text.trim()).slice(-300).join('') : '';
+  const recallQuery = input.eventBatch
+    ? input.eventBatch.events
+        .map(({ event }) =>
+          typeof event.body === 'string' ? event.body : JSON.stringify(event.body),
+        )
+        .join('\n\n')
+    : input.trigger.text;
+  const injectMemory = async (pluginRecalls: readonly PromptMemoryRecall[] = []) => {
+    const local = await memory.local;
+    return observePreparation('context.inject_memory', () =>
+      compileMemoryInjection(context, {
+        query: recallQuery,
+        now: input.trigger.createdAt,
+        recalls: [...(local ? [local] : []), ...pluginRecalls],
+        ...(recent ? { context: recent } : {}),
+        ...(input.previousMemoryContext ? { previous: input.previousMemoryContext } : {}),
+        ...(memory.assessor ? { assessor: memory.assessor } : {}),
+        useLocalRrfFallback: !!local,
+      }),
+    );
+  };
 
   const transform = (text: string) =>
     plugins.transformPrompt(context, {
@@ -56,13 +77,7 @@ export async function transformConversationPrompt(
         ? {
             recallInput: {
               messageId: input.trigger.messageId,
-              text: input.eventBatch
-                ? input.eventBatch.events
-                    .map(({ event }) =>
-                      typeof event.body === 'string' ? event.body : JSON.stringify(event.body),
-                    )
-                    .join('\n\n')
-                : input.trigger.text,
+              text: recallQuery,
             },
           }
         : {}),
@@ -83,14 +98,7 @@ export async function transformConversationPrompt(
         .filter(Boolean)
         .join('\n\n'),
     );
-    const injection = await compileMemoryInjection(context, {
-      query: input.trigger.text,
-      now: input.trigger.createdAt,
-      recalls: native.memoryRecalls ?? [],
-      ...(recent ? { context: recent } : {}),
-      ...(input.previousMemoryContext ? { previous: input.previousMemoryContext } : {}),
-      ...(memory.assessor ? { assessor: memory.assessor } : {}),
-    });
+    const injection = await injectMemory(native.memoryRecalls);
     return {
       ...pack,
       memoryContext: injection.hashes,
@@ -116,25 +124,7 @@ export async function transformConversationPrompt(
             owner: pack.owner,
           }),
         ),
-    Promise.resolve(memory.local).then((local) =>
-      observePreparation('context.inject_memory', () =>
-        compileMemoryInjection(context, {
-          query: input.eventBatch
-            ? input.eventBatch.events
-                .map(({ event }) =>
-                  typeof event.body === 'string' ? event.body : JSON.stringify(event.body),
-                )
-                .join('\n\n')
-            : input.trigger.text,
-          now: input.trigger.createdAt,
-          recalls: [...(local ? [local] : []), ...(prompt.memoryRecalls ?? [])],
-          ...(recent ? { context: recent } : {}),
-          ...(input.previousMemoryContext ? { previous: input.previousMemoryContext } : {}),
-          ...(memory.assessor ? { assessor: memory.assessor } : {}),
-          useLocalRrfFallback: !!local && (input.conversation.purpose ?? 'main') === 'main',
-        }),
-      ),
-    ),
+    injectMemory(prompt.memoryRecalls),
   ]);
   return {
     ...pack,

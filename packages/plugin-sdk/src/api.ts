@@ -134,7 +134,29 @@ export interface StorageInterceptor {
   /** May veto deletion by throwing; runs inside the caller's transaction. */
   beforeDelete?(input: PluginStorageRead): Promise<void>;
 }
+export interface PluginNotifications {
+  message: MessageView;
+  conversation: import('@hh/contracts').ConversationChange;
+  event: Event;
+}
 export interface PluginHostContext {
+  hooks: {
+    /** Receive committed records only. Errors cannot change the original transaction. */
+    on<K extends keyof PluginNotifications>(
+      topic: K,
+      handler: (value: PluginNotifications[K]) => Promise<void> | void,
+    ): void;
+  };
+  resources: {
+    /** Run cleanup in reverse registration order even when setup fails. */
+    defer(cleanup: () => void | Promise<void>): void;
+    interval(callback: () => void | Promise<void>, milliseconds: number): void;
+    listen(
+      target: EventTarget,
+      event: string,
+      listener: (event: globalThis.Event) => void | Promise<void>,
+    ): void;
+  };
   /** Current invocation actor; outside a host invocation, the activation context. Scope stays fixed. */
   readonly request: RequestContext;
   readonly config: Readonly<Record<string, JsonValue>>;
@@ -233,6 +255,7 @@ export interface PluginDefinition<
   manifest: PluginManifest;
   /** Static tool schemas for native catalogs that are fixed when a runtime starts. */
   tools?: readonly ToolDefinition[];
+  migrate?: PluginMigration;
   create(context: C): Promise<T>;
 }
 /** Definitions are available before connecting; execution belongs to the connected adapter. */
@@ -252,7 +275,18 @@ export interface DecisionProviderPlugin {
 }
 
 export type { DesktopDecisionContribution } from '@hh/contracts';
+export interface PackageChannel extends ChannelPluginDefinition {
+  presentation: ChannelPresentation;
+  authorization?: import('./channel-deployment.js').ChannelAuthorization;
+}
+export type PluginMigration = (
+  value: JsonValue,
+  from: number,
+  to: number,
+) => JsonValue | Promise<JsonValue>;
 export interface PluginRegistration {
+  loadChannel?(): Promise<PackageChannel>;
+  migrate?: PluginMigration;
   definition: PluginDefinition;
   /** Host-controlled grants, independent of requested capabilities. */
   grants: readonly PluginCapability[];
@@ -277,7 +311,16 @@ export interface PluginStaticConfiguration {
 export interface PluginHost {
   outputs(context: RequestContext): Promise<OutputChannel[]>;
   tools: ToolService;
-  catalog(): readonly import('./registry.js').PluginCatalogEntry[];
+  catalog(context?: RequestContext): readonly import('./registry.js').PluginCatalogEntry[];
+  install(
+    context: RequestContext,
+    spec: string,
+    allow?: readonly string[],
+  ): Promise<import('@hh/contracts').PluginInstallation>;
+  update(
+    context: RequestContext,
+    options: import('@hh/contracts').PluginUpdateOptions,
+  ): Promise<import('@hh/contracts').PluginUpdateResult[]>;
   register(registration: PluginRegistration): void;
   initialize(context: RequestContext): Promise<void>;
   list(context: RequestContext): Promise<readonly PluginView[]>;

@@ -80,7 +80,7 @@ With the Runtime Service running, set `HH_URL` to its HTTP(S) URL and `HH_API_TO
 ./hh chat send --profile codex --text "Which checklist does Project Cedarviolet use?"
 ```
 
-Generation opens a sidechat and waits for background extraction to produce a record citing the submitted message. The service can decide that a source does not warrant a memory. Configure a working generation model and enable the Memory Store. Chat uses the selected Runtime and its memory settings, including any configured relevance assessment or local recall fallback.
+Generation opens a sidechat and waits for background extraction to produce a record citing the submitted message. The service can decide that a source does not warrant a memory. Configure a working generation model and enable the Memory Store. With the Memory Store enabled, main chats, sidechats, and Goal chats automatically retrieve the same relevant account-scoped local memories during conversation; memory is not isolated by Goal.
 
 Commands print JSON. Recall includes the server's partial-result status. Generation waits up to 20 minutes by default and Chat waits up to 2 minutes. Use `--wait-seconds 0` to return after submission, or pass `--request-id` to reuse the same submission identity on a retry. Timing out leaves the server-side work running.
 

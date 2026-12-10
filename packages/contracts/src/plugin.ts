@@ -1,8 +1,10 @@
 import { z } from 'zod';
+import { ApplicationError } from './errors.js';
 import type { JsonValue, RequestContext } from './common.js';
 import type { RunOwner } from './domain.js';
 
 export type PluginCapability =
+  | 'hooks:listen'
   | 'tools:register'
   | 'events:read'
   | 'channels:deliver'
@@ -168,4 +170,127 @@ export interface PluginHttpResponse {
 export interface FuturePluginHookMap {
   'goal.beforeExecute': { goalId: string; goalSessionId: string; generation: number };
   'run.beforeDispatch': { requestKey: string; owner: RunOwner; runtimeProfileId: string };
+}
+
+/** A registry package, optionally pinned to one exact version. No npm aliases, URLs or paths. */
+export function pluginPackageSpec(value: string) {
+  if (value.length > 300) return;
+  const match =
+    /^((?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*)(?:@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?))?$/.exec(
+      value,
+    );
+  if (!match || match[1]!.length > 214 || ['node_modules', 'favicon.ico'].includes(match[1]!))
+    return;
+  return { name: match[1]!, version: match[2] };
+}
+
+/** Match only a whole, directly submitted command. Never extract commands from quoted material. */
+export function pluginInstallCommand(text: string) {
+  const match =
+    /^(?:hh install |(?:请)?(?:帮我)?安装[ \t]*(?:npm[ \t]*)?插件[ \t]*|(?:please )?install (?:the )?(?:npm )?plugin )([^\s]+)$/iu.exec(
+      text.trim(),
+    );
+  return match && pluginPackageSpec(match[1]!) ? match[1] : undefined;
+}
+
+export interface PluginInstallation {
+  name: string;
+  version: string;
+  pluginId: string;
+  state: 'enabled';
+}
+
+// Installation grants are scoped to one package. Collection access is never a wildcard.
+export class PluginPermissionError extends ApplicationError {
+  constructor(readonly permissions: string[]) {
+    super(
+      'forbidden',
+      'Required permissions: ' +
+        permissions.join(',') +
+        '. Review before granting with --allow=' +
+        permissions.join(','),
+    );
+  }
+}
+export const pluginPermissionSchema = z.union([
+  z.enum([
+    'http:register',
+    'tools:register',
+    'storage:read',
+    'storage:write',
+    'prompt:transform',
+    'hooks:listen',
+    'channel:register',
+    'channels:invoke',
+    'channels:deliver',
+    'channels:manage',
+    'events:read',
+    'secrets:manage',
+  ]),
+  z
+    .string()
+    .regex(/^storage:intercept:[a-z][a-z0-9_-]{0,79}$/)
+    .refine((value) => value !== 'storage:intercept:plugin_registry_v1'),
+]);
+export const pluginPermissionsSchema = z
+  .array(pluginPermissionSchema)
+  .min(1)
+  .max(32)
+  .refine((items) => new Set(items).size === items.length);
+function permissions(arg: string) {
+  if (!arg.startsWith('--allow=')) return;
+  return pluginPermissionsSchema.safeParse(arg.slice(8).split(',')).data;
+}
+export function pluginInstallOptions(text: string) {
+  const spec = pluginInstallCommand(text);
+  if (spec) return { spec };
+  const [cli, command, target, flag, ...extra] = text.trim().split(/[ \t]+/);
+  if (
+    cli !== 'hh' ||
+    command !== 'install' ||
+    !target ||
+    !pluginPackageSpec(target) ||
+    !flag ||
+    extra.length
+  )
+    return;
+  const allow = permissions(flag);
+  if (allow) return { spec: target, allow };
+}
+
+export interface PluginUpdateOptions {
+  allow?: string[];
+  name?: string;
+  checkOnly?: boolean;
+}
+
+/** The installed version is the version observed before this command. */
+export interface PluginUpdateResult {
+  name: string;
+  pluginId: string;
+  currentVersion: string;
+  latestVersion?: string;
+  status: 'current' | 'available' | 'updated' | 'failed';
+  error?: 'check_failed' | 'update_failed' | 'approval_required' | 'restore_failed';
+  requiredPermissions?: string[];
+}
+
+export function pluginUpdateOptions(args: readonly string[]): PluginUpdateOptions | undefined {
+  const options: PluginUpdateOptions = {};
+  for (const arg of args) {
+    if (arg === '--check' && !options.checkOnly) options.checkOnly = true;
+    else if (!options.name && pluginPackageSpec(arg)?.name === arg) options.name = arg;
+    else if (!options.allow && arg.startsWith('--allow=')) {
+      const allow = permissions(arg);
+      if (!allow) return;
+      options.allow = allow;
+    } else return;
+  }
+  if (options.allow && (!options.name || options.checkOnly)) return;
+  return options;
+}
+
+export function pluginUpdateCommand(text: string) {
+  const [cli, command, ...args] = text.trim().split(/[ \t]+/);
+  if (cli === 'hh' && command === 'update') return pluginUpdateOptions(args);
 }

@@ -324,7 +324,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
         ));
 
       const userPermission =
-        selectedProfile && ['codex', 'pi'].includes(selectedProfile.kind)
+        selectedProfile && ['codex', 'pi', 'claude-code'].includes(selectedProfile.kind)
           ? input.conversation.runtimePermission
           : undefined;
       // 后台任务显式要求审批时，即使用户选了完全访问，也须保留该约束。
@@ -1409,7 +1409,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
     const configuredProfile = options.runtimes.list(context).find((p) => p.profileId === profileId);
     const kind = configuredProfile?.kind ?? session?.kind ?? profile(context, profileId).kind;
     const codexSidechat = conversation.purpose === 'history' && kind === 'codex';
-    const permission = ['codex', 'pi'].includes(kind)
+    const permission = ['codex', 'pi', 'claude-code'].includes(kind)
       ? (conversation.runtimePermission ??
         (codexSidechat ? undefined : configuredProfile?.defaultPermission))
       : undefined;
@@ -1820,10 +1820,10 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
     permission?: import('@hh/contracts').RuntimePermission | null,
   ) {
     const selectedProfile = profile(context, profileId);
-    if (permission != null && !['codex', 'pi'].includes(selectedProfile.kind))
+    if (permission != null && !['codex', 'pi', 'claude-code'].includes(selectedProfile.kind))
       throw new ApplicationError(
         'invalid_request',
-        'Session permissions require a Codex or Pi profile',
+        'Session permissions require a Codex, Pi, or Claude Code profile',
       );
     if (selectedProfile.kind === 'pi' && permission === 'auto')
       throw new ApplicationError('invalid_request', 'Pi supports ask or full permission');
@@ -1943,7 +1943,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
         id,
         profileId,
         resolvedModel,
-        ['codex', 'pi'].includes(selectedProfile.kind) ? permission : null,
+        ['codex', 'pi', 'claude-code'].includes(selectedProfile.kind) ? permission : null,
         sidechatDefault,
       );
       if (confirmedLiveUpdate) {

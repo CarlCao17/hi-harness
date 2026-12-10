@@ -141,19 +141,33 @@ func allowedAuthorizationURL(_ url: URL) -> Bool {
     func requestData(_ path: String, post: Bool, body: Any? = nil, archive: Data? = nil, expectedDigest: String? = nil, credential: DesktopCredential? = nil, anonymous: Bool = false, timeout: TimeInterval? = nil) async throws -> (Data, HTTPURLResponse) {
         let version = identity.revision
         var request = CollectorApp.request(config, path)
+        let pluginPackageRequest = post && (path == "/v1/plugins/install" || path == "/v1/plugins/update")
         var selected = anonymous ? nil : try (credential ?? identity.current())
         if let active = selected, !active.local, ownsManagementTarget(config),
-           (path == "/v1/harness-installations" || path.hasPrefix("/v1/harness-installations/")),
+           (pluginPackageRequest || path == "/v1/harness-installations" || path.hasPrefix("/v1/harness-installations/")),
            !path.hasSuffix("/connect") {
             // Verify that the signed-in account is still active before using the owned worker's device credential.
             _ = try await self.request("/v1/auth/session", credential: active)
             guard version == identity.revision, ownsManagementTarget(config) else { throw BridgeError(code: "identity_changed") }
-            selected = identity.local
+            if pluginPackageRequest {
+                // The device authorizes installation. The signed-in account selects the Agent.
+                request.setValue(identity.local.token, forHTTPHeaderField: "X-HH-Install-Credential")
+            } else {
+                selected = identity.local
+            }
         }
         request.setValue(selected.map { "Bearer " + $0.token }, forHTTPHeaderField: "Authorization")
         request.setValue(selected?.agentId, forHTTPHeaderField: "X-Agent-Id")
         let dshInstall = post && path == "/v1/harness-installations/dsh/install"
-        request.timeoutInterval = timeout ?? (dshInstall ? 50 * 60 : path.hasPrefix("/v1/harness-installations/") ? 1200 : 120)
+        if let timeout {
+            request.timeoutInterval = timeout
+        } else if pluginPackageRequest {
+            request.timeoutInterval = 1900
+        } else if dshInstall {
+            request.timeoutInterval = 50 * 60
+        } else {
+            request.timeoutInterval = path.hasPrefix("/v1/harness-installations/") ? 1200 : 120
+        }
         request.httpMethod = post ? "POST" : "GET"
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body); request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         if let archive {

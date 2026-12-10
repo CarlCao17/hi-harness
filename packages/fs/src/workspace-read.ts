@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, realpath } from 'node:fs/promises';
+import { access, lstat, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 export class WorkspaceReadError extends Error {
@@ -30,8 +30,12 @@ export async function readWorkspaceText(root: string, relativePath: string): Pro
   }
 }
 
-/** Resolve a regular local file below an authorized root, without following child links. */
-export async function resolveWorkspaceFile(root: string, relativePath: string): Promise<string> {
+/** Resolve a regular file below an authorized root. A byte limit also requires read access. */
+export async function resolveWorkspaceFile(
+  root: string,
+  relativePath: string,
+  maxReadableBytes?: number,
+): Promise<string> {
   if (
     !path.isAbsolute(root) ||
     path.isAbsolute(relativePath) ||
@@ -48,14 +52,19 @@ export async function resolveWorkspaceFile(root: string, relativePath: string): 
     }
     const resolved = await realpath(filePath);
     const relative = path.relative(base, resolved);
+    const stat = await lstat(resolved);
     if (
       !relative ||
       relative === '..' ||
       relative.startsWith('..' + path.sep) ||
       path.isAbsolute(relative) ||
-      !(await lstat(resolved)).isFile()
+      !stat.isFile()
     )
       throw new WorkspaceReadError('invalid_path');
+    if (maxReadableBytes !== undefined) {
+      if (stat.size > maxReadableBytes) throw new WorkspaceReadError('too_large');
+      await access(resolved, constants.R_OK);
+    }
     return resolved;
   } catch (error) {
     if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))

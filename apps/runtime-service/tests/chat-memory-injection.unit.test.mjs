@@ -54,7 +54,7 @@ test('automatic recall uses native Codex Luna and degrades locally without spend
   let nativeFailure = false;
   const nativeCalls = [];
   const configuredCalls = [];
-  const assess = recallDecision.createMainMemoryAssessor({
+  const assess = recallDecision.createChatMemoryAssessor({
     selection: async () => selection,
     runtimes: {
       list: () => [

@@ -1004,8 +1004,9 @@ export function createRuntimeHost(
       assertDataScope(context.scope);
       if (closed) throw new Error('runtime_host_closed');
       return [...profiles.values()].flatMap((profile) => {
-        if (!profile.referenceSource || !permitted(context, profile)) return [];
-        const { open, ...source } = profile.referenceSource;
+        if (!permitted(context, profile)) return [];
+        if (!profile.referenceSource) return [];
+        const { open, provider, ...source } = profile.referenceSource;
         const resource = async (): Promise<Harness> => {
           authorized(context, profile.profileId);
           const key = cachePrefix(context, profile.profileId);
@@ -1031,6 +1032,7 @@ export function createRuntimeHost(
           referenceReaders.set(key, reader);
           return reader;
         };
+        if (provider) return [provider(resource)];
         return [
           {
             ...source,

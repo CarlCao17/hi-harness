@@ -74,6 +74,15 @@ export function ApplicationPicker({
   const [categoryQuery, setCategoryQuery] = useState('');
   const generation = useRef(0);
   useEffect(() => {
+    const refresh = () => setRevision((value) => value + 1);
+    window.addEventListener('hh-plugins-changed', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('hh-plugins-changed', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+  useEffect(() => {
     const version = ++generation.current;
 
     setLoading(true);

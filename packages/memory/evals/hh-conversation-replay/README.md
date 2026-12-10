@@ -136,3 +136,9 @@ OpenAI key for grading. It checks each required or forbidden criterion
 against verbatim excerpts from the visible reply, and reports each round
 separately. A missing request blocks the aggregate. A completed turn with
 no visible answer fails. Keep the raw outputs and judgment caches private.
+
+### Original recall context experiment
+
+The [four-arm Chat replay](original-context/REPORT.md) keeps the original 13 cases
+intact and reports a separate synthetic continuity case. Recompute the public
+counts and paired changes with `python3 original-context/report.py`.
