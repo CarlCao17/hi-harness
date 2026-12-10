@@ -172,6 +172,8 @@ Runtime Service 在 startWithProvider 装配进程内 Debug Trace，并在有/�
 
 `memory_remember_preference` 只接受可信主聊人类触发与该消息中的连续原话。生成服务在原记忆事务内维护证据、已生效条目及 USER.md 投影，返回 active/unchanged 之前确认文件提交。档案的手工资料按读取版本保存，已生效偏好通过记忆条目的版本化更正和忘记更新。
 
+主聊收到用户请求时，自动召回排除 `source.kind=original` 的原文。Agent 可以按需调用 `memory_search_originals` 查找历史消息，每条返回最多 200 字符，单次搜索结果最多 3000 字符。Agent 在同一轮用返回的 `readPath` 调用 `memory_get` 时，默认读取匹配消息和同一会话前后各最多两条消息。相邻消息各最多 200 字符，合计最多 3000 字符。多条消息打包在同一文档里时，按带时间和发言人的消息头分隔。跨文档读取需要来源的 `conversationId` 和 `occurredAt`，并区分事件与会话；缺少这些信息时不跨文档补全。显式指定 `from` 或 `lines` 时按原文档行号读取。
+
 `memory_get` 的读取由 Runtime Service 按相对引用分流：`local/<memoryId>` 在当前账号/Agent 的 Memory Store 鉴权读取，`remote/memory/<file>.md` 交给已启用的远端插件。不会把本地路径送给远端；未装配远端时明确报不可用。自动注入仍只用三条合并结果，读取工具按需分页获取全文。
 
 `memory_modify` works in direct main and side chats when local Memory is enabled. `create` takes `title`, `content` and an optional memory `type`. `update` takes `memoryId`, `expectedRevision` and a replacement `title` or `content`. `delete` takes `memoryId` and `expectedRevision`. In those chats, `memory_search_local` searches the current assistant’s memory library and returns the ID, revision and `readPath`. Read the full entry with `memory_get` before rewriting it. Updates and deletions reject stale revisions. The tool uses the desktop library’s write service, including its Wiki, profile and recall projections.

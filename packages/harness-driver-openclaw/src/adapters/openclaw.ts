@@ -502,6 +502,8 @@ export class OpenClawDriver implements DriverPort {
                 contextWindow: m.contextWindow ?? 131072,
                 maxTokens: m.maxOutputTokens ?? 8192,
                 input: ['text'],
+                ...(typeof m.reasoning === 'boolean' ? { reasoning: m.reasoning } : {}),
+                ...(m.compat && Object.keys(m.compat).length > 0 ? { compat: m.compat } : {}),
               },
             ],
           },

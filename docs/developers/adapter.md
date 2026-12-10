@@ -16,6 +16,12 @@ Use the adapter when your application needs an agent runtime directly. Use the c
 
 OpenCode publishes tool arguments from the registered JSON Schemas. A string field can declare `format: "uri"` or combine multiple patterns with `allOf`. Local references can point to either draft-07 `definitions` or `$defs`, including recursive definitions. The native tool host validates each call against the original schema.
 
+## DeepSeek Harness attachments and history
+
+In a main or side chat using DeepSeek Harness, open **+ → More chats** under DeepSeek Harness to browse the selected profile's native sessions by project. Selecting a session adds a read-only snapshot of its user and assistant text from the DSH session log on the Runtime host. The message includes the first 3,000 characters and a path to the complete snapshot. A missing or unreadable log prevents the reference from being added.
+
+DSH can receive a file as an ACP resource link. For a PNG added or dropped into the composer, HH sends inline image data when the route advertises image input. Otherwise DSH can use its native image reader on the validated attachment in the workspace.
+
 ## Interpret the result
 
 A lost connection can leave the caller uncertain whether a tool produced a side effect. Preserve the session and run identity. Use the driver’s reconciliation capability if available. Repeating an instruction that may already have succeeded could perform it twice.

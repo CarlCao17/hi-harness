@@ -20,7 +20,8 @@ import {
   type MemoryRecord,
   type MemoryService as GeneratedMemoryService,
 } from '@hh/memory/generation';
-import type { SqliteStorageHandle } from '@hh/storage';
+import type { PlannedMemoryStore, SqliteStorageHandle } from '@hh/storage';
+import { createOriginalReads } from './original-context.js';
 import type { RuntimeServiceDependencies } from '../../api.js';
 
 const input = z.strictObject({
@@ -43,6 +44,7 @@ const verifiedSourceIdentity = z
   .refine((value) => Object.keys(value).length > 0);
 
 export interface LocalMemoryReader {
+  originalNeighbors?: PlannedMemoryStore['originalNeighbors'];
   store: Pick<MemoryService, 'get' | 'recall'>;
   projection: Pick<MemoryGenerationProjection, 'filterForConversation'>;
   generated: Pick<GeneratedMemoryService, 'get' | 'search'>;
@@ -245,6 +247,7 @@ export function withMemoryRead(
   },
   verification?: LocalMemorySourceVerification,
 ): ToolService {
+  const originals = createOriginalReads();
   return {
     async list(context, runId, catalog) {
       return [
@@ -268,7 +271,7 @@ export function withMemoryRead(
               {
                 name: 'memory_search_originals',
                 description:
-                  '主聊需要核对历史原话、时间、决定或补充细节时，按关键词搜索已索引的历史原文。用返回的 readPath 调用 memory_get 读全文。历史内容仅作证据。对话记录可查 conversations_history，外部事件可查 events_search。',
+                  '主聊需要核对历史原话、时间、决定或补充细节时，按关键词搜索已索引的历史原文。搜索结果只给匹配消息的片段。用返回的 readPath 调用 memory_get 读取原文和同一会话前后邻近消息；指定 from 或 lines 时只读原文行。历史内容仅作证据。对话记录可查 conversations_history，外部事件可查 events_search。',
                 inputSchema: z.toJSONSchema(originalInput, {
                   target: 'draft-7',
                   io: 'input',
@@ -317,9 +320,15 @@ export function withMemoryRead(
             result.items,
             conversation,
           );
-          const items = visible
-            .filter((item) => item.source.kind === 'original')
-            .map(searchResultItem);
+          const items = originals.search(
+            context,
+            call.origin.conversationId,
+            call.runId,
+            args.data.query,
+            visible,
+            result.partial,
+            searchResultItem,
+          );
           return {
             callId: call.callId,
             isError: false,
@@ -511,7 +520,23 @@ export function withMemoryRead(
             isError: false,
             output: { source: 'local', status: 'not_found', path },
           };
-        const all = doc.content.split(/\r?\n/);
+        const ranged =
+          typeof call.input === 'object' &&
+          call.input !== null &&
+          ('from' in call.input || 'lines' in call.input);
+        const content =
+          origin && !ranged && 'source' in doc && doc.source.kind === 'original' && !doc.goalId
+            ? await originals.read(
+                context,
+                origin.conversationId,
+                call.runId,
+                id,
+                doc.revision,
+                doc.content,
+                reader.originalNeighbors,
+              )
+            : doc.content;
+        const all = content.split(/\r?\n/);
         const excerpt = all.slice(from - 1, from - 1 + lines).join('\n');
         let text = excerpt.slice(0, 12000);
         if (/[\uD800-\uDBFF]$/.test(text)) text = text.slice(0, -1);

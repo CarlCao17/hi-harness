@@ -5,6 +5,7 @@ import { isHhHistory, isRuntimeKind, dataScopeKey } from '@hh/contracts';
 import { createHarness, harnessModelProtocols, type Harness } from '@hh/harness-adapter';
 import {
   createRuntimeHost as createHost,
+  dshReferences,
   type RuntimeProfileConfiguration as HostProfile,
 } from '@hh/runtime';
 import { startCodexNativeTiming, createLogger } from '@hh/observability';
@@ -76,7 +77,7 @@ function configureRuntimeProfile(
   )
     throw new Error(configured.kind + '_agent_binding_required');
   async function entry(
-    kind: 'pi' | 'codex' | 'dsh' | 'antigravity',
+    kind: 'pi' | 'codex' | 'dsh' | 'antigravity' | 'claude-code',
     native: { command?: string; commandArgs?: readonly string[]; env?: NodeJS.ProcessEnv },
   ): Promise<{
     env: NodeJS.ProcessEnv;
@@ -84,7 +85,7 @@ function configureRuntimeProfile(
     commandArgs?: string[];
     entryIdentity?: string | null;
   }> {
-    const commandAlias = kind === 'antigravity' ? 'agy' : kind;
+    const commandAlias = kind === 'antigravity' ? 'agy' : kind === 'claude-code' ? 'claude' : kind;
     const installations =
       native.command && native.command !== kind && native.command !== commandAlias
         ? undefined
@@ -104,7 +105,9 @@ function configureRuntimeProfile(
       commandArgs.push('--no-daemon');
     return {
       env,
-      ...(kind === 'dsh' ? { entryIdentity: await acpEntryIdentity(selected) } : {}),
+      ...(kind === 'dsh' || kind === 'claude-code'
+        ? { entryIdentity: await acpEntryIdentity(selected) }
+        : {}),
       command: selected.command,
       commandArgs,
     };
@@ -115,17 +118,20 @@ function configureRuntimeProfile(
     managedEntry:
       (configured.kind === 'codex' ||
         configured.kind === 'antigravity' ||
+        configured.kind === 'claude-code' ||
         configured.kind === 'dsh') &&
       !!options.harnessInstallations &&
       (!configured.options.command ||
         configured.options.command === configured.kind ||
-        (configured.kind === 'antigravity' && configured.options.command === 'agy')),
+        (configured.kind === 'antigravity' && configured.options.command === 'agy') ||
+        (configured.kind === 'claude-code' && configured.options.command === 'claude')),
     modelProtocols: protocols,
     desktopDefaultConnection: requireConnection === true,
     boundToolOrigin:
       configured.kind === 'codex' ||
       configured.kind === 'pi' ||
       configured.kind === 'antigravity' ||
+      configured.kind === 'claude-code' ||
       configured.kind === 'dsh',
     ...(configured.kind === 'codex'
       ? { nativeSessionScope: 'thread' as const }
@@ -148,7 +154,28 @@ function configureRuntimeProfile(
               }),
           },
         }
-      : {}),
+      : configured.kind === 'dsh' && profile.historySidechat === true
+        ? {
+            referenceSource: {
+              searchable: true,
+              id: 'dsh:' + profile.profileId,
+              profileId: profile.profileId,
+              label: 'DeepSeek Harness',
+              iconUrl: '/source-deepseek.svg',
+              open: async () => {
+                const { entryIdentity: _identity, ...resolved } = await entry(
+                  'dsh',
+                  configured.options,
+                );
+                return createHarness('dsh', {
+                  ...configured.options,
+                  ...resolved,
+                });
+              },
+              provider: (resource) => dshReferences(profile.profileId, resource),
+            },
+          }
+        : {}),
     ...(configured.kind === 'pi' ? { defaultPermission: 'ask' as const } : {}),
     ...(configured.kind === 'antigravity' ? { defaultPermission: 'auto' as const } : {}),
     ...(configured.kind === 'codex' &&
@@ -226,7 +253,9 @@ function configureRuntimeProfile(
           );
         }),
     }),
-    ...(configured.kind === 'codex' || configured.kind === 'dsh'
+    ...(configured.kind === 'codex' ||
+    configured.kind === 'dsh' ||
+    configured.kind === 'claude-code'
       ? { artifactRoot: configured.options.cwd }
       : configured.kind === 'opencode'
         ? { artifactRoot: configured.options.directory }
@@ -248,6 +277,7 @@ function configureRuntimeProfile(
         if (
           configured.kind === 'registered' ||
           configured.kind === 'antigravity' ||
+          configured.kind === 'claude-code' ||
           configured.kind === 'dsh'
         )
           throw new Error('runtime_custom_model_unsupported');
@@ -394,11 +424,13 @@ function configureRuntimeProfile(
             ...config.options,
             ...resolved,
           });
-        } else if (config.kind === 'openclaw')
+        } else if (config.kind === 'openclaw') {
+          await profile.waitUntilReady?.();
           harness = createHarness('openclaw', { ...config.options, bridge: await bridge() });
-        else if (config.kind === 'opencode')
+        } else if (config.kind === 'opencode') {
+          await profile.waitUntilReady?.();
           harness = createHarness('opencode', { ...config.options, bridge: await bridge() });
-        else if (config.kind === 'pi')
+        } else if (config.kind === 'pi')
           harness = createHarness('pi', {
             ...config.options,
             ...(await entry('pi', config.options)),
@@ -414,7 +446,20 @@ function configureRuntimeProfile(
               ? { shellEnvironment: options.shellEnvironment(structuredClone(trusted)) }
               : {}),
           });
-        else throw new Error('runtime_harness_not_configured');
+        else if (config.kind === 'claude-code') {
+          const { entryIdentity: identity, ...resolved } = await entry(
+            'claude-code',
+            config.options,
+          );
+          entryIdentity = identity;
+          harness = createHarness('claude-code', {
+            ...config.options,
+            ...resolved,
+            ...(options.shellEnvironment
+              ? { shellEnvironment: options.shellEnvironment(structuredClone(trusted)) }
+              : {}),
+          });
+        } else throw new Error('runtime_harness_not_configured');
       } catch (error) {
         await timing?.close();
         throw error;
@@ -444,14 +489,22 @@ function configureRuntimeProfile(
 
 /** Application composition entry: Host receives only configured resource factories. */
 export function createRuntimeHost(options: RuntimeHarnessOptions): RuntimeHarnessHost {
+  const startingChecks = new Map<string, () => boolean>();
+  for (const profile of options.profiles) {
+    if (profile.isStarting) startingChecks.set(profile.profileId, profile.isStarting);
+  }
   const host = createHost(
     options,
     options.profiles.map((profile) => configureRuntimeProfile(profile, options)),
   );
   return {
     ...host,
-    registerHarnessProfile: (profile) =>
-      host.registerProfile(configureRuntimeProfile(profile, options)),
+    isProfileStarting: (profileId) => startingChecks.get(profileId)?.() ?? false,
+    registerHarnessProfile: (profile) => {
+      host.registerProfile(configureRuntimeProfile(profile, options));
+      if (profile.isStarting) startingChecks.set(profile.profileId, profile.isStarting);
+      else startingChecks.delete(profile.profileId);
+    },
   };
 }
 

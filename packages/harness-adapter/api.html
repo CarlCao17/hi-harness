@@ -777,14 +777,16 @@ if (!fork.available) {
   → { items: HistoryReference[], nextCursor? }
 await adapter.readReference(nativeId) → HistoryReferenceContent</code></pre>
             <p data-lang="zh">
-              引用历史复用 history.search / history.read。搜索默认每页 10
-              项，保留不透明游标；读取收集全部用户 / 助手消息，并返回原有“用户：/ 助手：”文本
-              content。结果包含 id、title、可选 cwd / projectId / updatedAt（ISO）与 metadata
-              原生来源事实。Runtime 在输出列表或详情前按 metadata 执行产品来源和权限过滤；Adapter
-              不内置 hi harness 来源规则。没有创建、恢复或运行原生会话的副作用。
+              引用历史复用 history.search。读取可使用驱动的只读引用接口，或通过 history.read
+              获取对话。搜索默认每页 10 项，保留不透明游标；读取收集全部用户 /
+              助手消息，并返回原有“用户：/ 助手：”文本 content。结果包含 id、title、可选 cwd /
+              projectId / updatedAt（ISO）与 metadata 原生来源事实。Runtime 在输出列表或详情前按
+              metadata 执行产品来源和权限过滤；Adapter 不内置 hi harness
+              来源规则。没有创建、恢复或运行原生会话的副作用。
             </p>
             <p data-lang="en">
-              References reuse history.search / history.read. Search defaults to 10 items and
+              References use history.search for discovery. A driver can provide a dedicated
+              read-only reference reader or use history.read. Search defaults to 10 items and
               preserves opaque cursors. Reads collect every user/assistant page and return the
               existing Chinese role-labelled content string. Results contain id, title, optional cwd
               / projectId / updatedAt (ISO), and native provenance metadata. Runtime filters product

@@ -1,4 +1,28 @@
 export const zhCN = {
+  'desktop.speech.inputMode': '语音输入模式',
+  'desktop.speech.realtimeShort': '实时',
+  'desktop.speech.realtimeHint': '实时转写：说话时同步显示文字',
+  'desktop.speech.dictationHint': '听写：结束录音后一次性转为文字',
+  'desktop.speech.startingHint': '正在连接语音服务并准备麦克风，可取消',
+  'desktop.speech.finishingHint': '正在处理最后一段语音，请稍候',
+  'desktop.speech.recordingHint': '麦克风正在录音；停止可保留文字，箭头可完成并发送',
+  'desktop.speech.dictation': '听写',
+  'desktop.speech.realtime': '实时转写',
+  'desktop.speech.start': '开始语音输入',
+  'desktop.speech.cancel': '取消录音',
+  'desktop.speech.recording': '正在录音',
+  'desktop.speech.starting': '正在准备录音…',
+  'desktop.speech.finishing': '正在完成转写…',
+  'desktop.speech.stop': '停止录音并保留文字',
+  'desktop.speech.send': '完成转写并发送',
+  'desktop.speech.failed': '语音转写失败，已有文字已保留，请重试。',
+  'desktop.speech.permissionFailed': '无法开始录音，请检查麦克风权限和语音模型配置。',
+  'desktop.speech.noSpeech': '没有识别到语音，请重新录音。',
+  'desktop.speech.read': '朗读回答',
+  'desktop.speech.stopReading': '停止朗读',
+  'desktop.speech.preparingAudio': '正在生成朗读音频，点击可停止',
+  'desktop.speech.readFailed': '朗读失败，请检查语音模型、音色及服务权限。',
+
   'agentStyle.entryHint': '选择基础语气，微调回复方式',
   'agentStyle.characteristics': '表达细节',
   'agentStyle.levelHint.default': '沿用所选基础风格的设置',
@@ -859,7 +883,12 @@ export const zhCN = {
   'settings.codex.devRestartPending':
     'Codex 已安装，等待开发 Runtime 加载新版。如果没有自动切换，请重启开发 Runtime。',
   'settings.codex.lastKnownVersion': '上次检测到的版本：',
-  'settings.harnessSettings.usesYourConfiguredClaudeCode': '使用已配置的 Claude Code。',
+  'settings.harnessSettings.usesYourConfiguredClaudeCode':
+    '使用本机已安装的 Claude Code CLI（claude）及其账号模型与权限配置。',
+  'settings.harnessSettings.claudeCodeSignIn':
+    '首次对话前，请在服务主机终端运行 claude auth login 登录账号（或配置 ANTHROPIC_API_KEY），再点击「重新检查」。',
+  'settings.harnessSettings.claudeCodeInstallHint':
+    '服务主机上未检测到可用的 Claude Code CLI（claude）。请先在本机安装并完成登录，再点击「重新检查」。',
   'settings.harnessSettings.usesYourConfiguredAntigravity':
     '使用本机已安装的 Antigravity CLI（agy）及其账号模型。',
   'settings.harnessSettings.cliInstalled': '{runtime} CLI 已安装。',
@@ -898,13 +927,6 @@ export const zhCN = {
   'settings.harnessSettings.dshRemoteGuidance':
     '请在主机 {host} 上以用户 {user} 运行 {command} 配置模型提供方与凭据，然后点击“重新检测”。',
   'settings.harnessSettings.dshConfigHome': '配置目录：{home}',
-  'settings.harnessSettings.historySessionsHeading': '已有会话',
-  'settings.harnessSettings.historySessionsSummaryOnly':
-    '仅显示此配置下的只读会话摘要。继续会话会沿用原原生会话，不会导入此前的完整聊天记录。',
-  'settings.harnessSettings.historySessionsEmpty': '未找到已有会话。',
-  'settings.harnessSettings.historySessionsLoadMore': '加载更多',
-  'settings.harnessSettings.historySessionsResume': '继续会话',
-  'settings.harnessSettings.historySessionsLoadFailed': '无法加载已有会话列表。',
   'settings.harnessSettings.checkingForCodexUpdates': '正在检查 Codex 更新…',
   'settings.harnessSettings.downloadingCodexCli': '正在下载 Codex CLI',
   'settings.harnessSettings.verifyingDownload': '正在校验下载文件…',
@@ -2997,6 +3019,34 @@ export function isMessageKey(key: string): key is MessageKey {
 }
 
 export const en = {
+  'desktop.speech.inputMode': 'Voice input mode',
+  'desktop.speech.realtimeShort': 'Live',
+  'desktop.speech.realtimeHint': 'Live transcription: text appears as you speak',
+  'desktop.speech.dictationHint': 'Dictation: transcribe after you stop recording',
+  'desktop.speech.startingHint':
+    'Connecting to speech service and preparing microphone. You can cancel.',
+  'desktop.speech.finishingHint': 'Processing the last part of your recording. Please wait.',
+  'desktop.speech.recordingHint':
+    'Microphone is recording. Stop to keep text, or use the arrow to finish and send.',
+  'desktop.speech.dictation': 'Dictation',
+  'desktop.speech.realtime': 'Live transcription',
+  'desktop.speech.start': 'Start voice input',
+  'desktop.speech.cancel': 'Cancel recording',
+  'desktop.speech.recording': 'Recording',
+  'desktop.speech.starting': 'Preparing microphone…',
+  'desktop.speech.finishing': 'Finishing transcription…',
+  'desktop.speech.stop': 'Stop and keep text',
+  'desktop.speech.send': 'Finish transcription and send',
+  'desktop.speech.failed': 'Transcription failed. Existing text was kept. Try again.',
+  'desktop.speech.permissionFailed':
+    'Could not start recording. Check microphone permission and the speech configuration.',
+  'desktop.speech.noSpeech': 'No speech was recognized. Try recording again.',
+  'desktop.speech.read': 'Read answer aloud',
+  'desktop.speech.stopReading': 'Stop reading',
+  'desktop.speech.preparingAudio': 'Preparing speech. Click to stop.',
+  'desktop.speech.readFailed':
+    'Could not read aloud. Check the speech model, voice and service access.',
+
   'agentStyle.entryHint': 'Choose a voice and fine-tune replies',
   'agentStyle.characteristics': 'Characteristics',
   'agentStyle.levelHint.default': 'Use the selected base style’s setting',
@@ -3925,7 +3975,12 @@ export const en = {
   'settings.codex.devRestartPending':
     'Codex is installed. If the development Runtime does not reload automatically, restart it to use the new version.',
   'settings.codex.lastKnownVersion': 'Last detected version:',
-  'settings.harnessSettings.usesYourConfiguredClaudeCode': 'Uses your configured Claude Code.',
+  'settings.harnessSettings.usesYourConfiguredClaudeCode':
+    'Uses your installed Claude Code CLI (claude), models, and permission settings.',
+  'settings.harnessSettings.claudeCodeSignIn':
+    'Before the first conversation, run claude auth login on the Runtime Service host (or configure ANTHROPIC_API_KEY), then click Check again.',
+  'settings.harnessSettings.claudeCodeInstallHint':
+    'No usable Claude Code CLI (claude) was found on the service host. Install and sign in locally, then click Check again.',
   'settings.harnessSettings.usesYourConfiguredAntigravity':
     'Uses your installed Antigravity CLI (agy) and account models.',
   'settings.harnessSettings.cliInstalled': '{runtime} CLI is installed.',
@@ -3966,13 +4021,6 @@ export const en = {
   'settings.harnessSettings.dshRemoteGuidance':
     'Configure provider and credentials on host {host} as {user} by running {command}, then select Check again.',
   'settings.harnessSettings.dshConfigHome': 'Configuration directory: {home}',
-  'settings.harnessSettings.historySessionsHeading': 'Existing sessions',
-  'settings.harnessSettings.historySessionsSummaryOnly':
-    'Lists read-only session summaries for this profile. Resuming continues the native session without importing earlier transcript messages.',
-  'settings.harnessSettings.historySessionsEmpty': 'No existing sessions found.',
-  'settings.harnessSettings.historySessionsLoadMore': 'Load more',
-  'settings.harnessSettings.historySessionsResume': 'Resume',
-  'settings.harnessSettings.historySessionsLoadFailed': 'Could not load existing sessions.',
   'settings.harnessSettings.checkingForCodexUpdates': 'Checking for Codex updates…',
   'settings.harnessSettings.downloadingCodexCli': 'Downloading Codex CLI',
   'settings.harnessSettings.verifyingDownload': 'Verifying download…',

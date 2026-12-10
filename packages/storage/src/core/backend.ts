@@ -448,6 +448,12 @@ export interface BackendRecentJsonlImportRow {
 
 /** Memory + RecentMemory + RecentJsonl reads & narrow pre-write checks for `memory-planner`. */
 export interface MemoryBackendReader {
+  /** Adjacent active, unscoped original messages in the same source conversation. */
+  originalNeighbors?(
+    scope: DataScope,
+    memoryId: string,
+    revision: number,
+  ): Promise<readonly { side: 'before' | 'after'; content: string; occurredAt: string }[]>;
   getDocument(scope: DataScope, memoryId: string): Promise<BackendMemoryDocument | null>;
   getDocumentContext?(scope: DataScope, memoryId: string): Promise<RequestContext | null>;
   listDocuments(

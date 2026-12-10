@@ -565,7 +565,15 @@ BEGIN DELETE FROM memory_recent_fts WHERE rowid = OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS memory_recent_jsonl_delete_fts AFTER DELETE ON memory_recent_jsonl_chunks
 BEGIN DELETE FROM memory_recent_jsonl_fts WHERE rowid = OLD.row_id; END;`;
 
+export const ORIGINAL_CONVERSATION_INDEX_SQL = `CREATE INDEX IF NOT EXISTS memory_original_conversation_time ON memory_documents (
+    tenant, account, agent, json_extract(document,'$.source.conversationId'),
+    (substr(json_extract(document,'$.source.id'),1,6)='event:'),
+    julianday(json_extract(document,'$.source.occurredAt')), id
+  ) WHERE status='active' AND json_extract(document,'$.source.kind')='original'
+    AND json_extract(document,'$.goalId') IS NULL;`;
+
 export const PA_MEMORY_INDEX_STATEMENTS: readonly string[] = [
+  ORIGINAL_CONVERSATION_INDEX_SQL,
   `CREATE INDEX IF NOT EXISTS memory_documents_type ON memory_documents (
   tenant, account, agent, json_extract(document, '$.type')
 ) WHERE status = 'active';`,

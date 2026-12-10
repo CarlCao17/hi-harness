@@ -1,5 +1,4 @@
 import { sidechatTitleGenerator } from './sidechat-title.js';
-import { recoveryMessageLimit } from './recovery-history.js';
 import { observePreparation } from '@hh/observability';
 import { traceServiceObject } from './spans.js';
 import { parseCardResult } from '@hh/contracts';
@@ -324,7 +323,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
         ));
 
       const userPermission =
-        selectedProfile && ['codex', 'pi'].includes(selectedProfile.kind)
+        selectedProfile && ['codex', 'pi', 'claude-code'].includes(selectedProfile.kind)
           ? input.conversation.runtimePermission
           : undefined;
       // 后台任务显式要求审批时，即使用户选了完全访问，也须保留该约束。
@@ -1409,7 +1408,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
     const configuredProfile = options.runtimes.list(context).find((p) => p.profileId === profileId);
     const kind = configuredProfile?.kind ?? session?.kind ?? profile(context, profileId).kind;
     const codexSidechat = conversation.purpose === 'history' && kind === 'codex';
-    const permission = ['codex', 'pi'].includes(kind)
+    const permission = ['codex', 'pi', 'claude-code'].includes(kind)
       ? (conversation.runtimePermission ??
         (codexSidechat ? undefined : configuredProfile?.defaultPermission))
       : undefined;
@@ -1820,10 +1819,10 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
     permission?: import('@hh/contracts').RuntimePermission | null,
   ) {
     const selectedProfile = profile(context, profileId);
-    if (permission != null && !['codex', 'pi'].includes(selectedProfile.kind))
+    if (permission != null && !['codex', 'pi', 'claude-code'].includes(selectedProfile.kind))
       throw new ApplicationError(
         'invalid_request',
-        'Session permissions require a Codex or Pi profile',
+        'Session permissions require a Codex, Pi, or Claude Code profile',
       );
     if (selectedProfile.kind === 'pi' && permission === 'auto')
       throw new ApplicationError('invalid_request', 'Pi supports ask or full permission');
@@ -1943,7 +1942,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
         id,
         profileId,
         resolvedModel,
-        ['codex', 'pi'].includes(selectedProfile.kind) ? permission : null,
+        ['codex', 'pi', 'claude-code'].includes(selectedProfile.kind) ? permission : null,
         sidechatDefault,
       );
       if (confirmedLiveUpdate) {
@@ -2012,20 +2011,21 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
       current.view.permission === (selected.runtimePermission ?? selectedProfile.defaultPermission);
     // ACP session creation can require CLI credentials. Open the session on the first turn.
     if (sameSelection || selectedProfile.kind === 'dsh') return (await snapshot(context, id))!;
-    const state = await conversations.runtimeState(context, id, {
-      messageLimitIfIdle: recoveryMessageLimit,
-    });
+    const state = await conversations.runtimeState(context, id);
     if (!state.turns.length) {
       const conversation = state.conversations[0]!;
-      const messages = state.messages;
       try {
+        // Session initialization only needs runtime settings (model, permission, system prompt,
+        // tools). Passing history without a binding reclassifies all past non-user messages as
+        // pending queued inputs and can exceed prompt transform size limits.
         const pack = await compiler.compile(context, {
           conversation,
-          messages,
+          messages: [],
+          continuationOnly: true,
           trigger: {
             messageId: randomUUID(),
             conversationId: id,
-            seq: messages.at(-1)?.seq ?? 0,
+            seq: 0,
             text: '',
             role: 'system',
             createdAt: now(),
@@ -2450,7 +2450,21 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
     },
     async respondApproval(context, id, approvalId, decision) {
       const { turns } = await conversations.runtimeState(context, id);
-      const turn = turns.find((item) => item.state === 'awaiting_approval');
+      let turn = turns.find((item) => item.state === 'awaiting_approval');
+      // Narrow race-window fix: if a live run has already entered awaiting_approval before the turn
+      // projection catches up, verify persisted run status instead of rejecting with conflict.
+      // Intentionally kept standalone without runtime/session prewarm lifecycle changes.
+      if (!turn?.runId) {
+        const active = turns.find(
+          (item) => item.runId && (item.state === 'starting' || item.state === 'running'),
+        );
+        if (active?.runId) {
+          const found = await options.storage.transaction(context, (tx) =>
+            readRun(tx, context, active.runId!),
+          );
+          if (found?.detail.run.status === 'awaiting_approval') turn = active;
+        }
+      }
       if (!turn?.runId) throw new ApplicationError('conflict', 'No pending approval');
       await port.respondApproval!(context, turn.runId, approvalId, decision);
     },

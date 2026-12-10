@@ -1,3 +1,4 @@
+import { SpeechInput } from './speech-input.js';
 import type { MessageKey } from '../../i18n/locale-messages.js';
 import {
   appendDraftText,
@@ -968,6 +969,7 @@ export function ChatView({
     setVisibleRunCount(30);
     if (runHistoryList.current) runHistoryList.current.scrollTop = 0;
   }, [chat?.conversationId, allRuns]);
+  const [speechActive, setSpeechActive] = useState(false);
   const sending = useRef(false);
   const [submittedMessages, setSubmittedMessages] = useState<SubmittedMessage[]>([]);
   const [sendPending, setSendPending] = useState(false);
@@ -1091,6 +1093,7 @@ export function ChatView({
   const composerInput = useRef<ReferenceComposerHandle>(null);
   const sessionRefs = useSessionReferences(
     draftKey,
+    chat?.profileId,
     draft,
     setDraft,
     references,
@@ -3521,7 +3524,7 @@ export function ChatView({
                   void pasteFiles(files, true);
                 }}
                 value={draft}
-                disabled={composerDisabled}
+                disabled={composerDisabled || speechActive}
                 isComposing={composingText}
                 onCompositionChange={(active) => {
                   setComposingText(active);
@@ -3560,7 +3563,7 @@ export function ChatView({
               >
                 <Icon name="plus" />
               </button>
-              {chat && (chat.kind === 'codex' || chat.kind === 'pi') && (
+              {chat && ['codex', 'pi', 'claude-code'].includes(chat.kind) && (
                 <PermissionMenu
                   label={t('desktop.chat.permission', {
                     mode: String(
@@ -3624,6 +3627,15 @@ export function ChatView({
                   </div>
                 )}
                 {goal && composerModel}
+                <SpeechInput
+                  key={draftKey}
+                  disabled={composerDisabled || attachmentBusy || switching}
+                  hidden={Boolean(hidden)}
+                  getDraft={() => readDraft().text}
+                  onText={setDraft}
+                  onActive={setSpeechActive}
+                  onSend={(text) => void send(text)}
+                />
                 {!active(chat) ||
                 draft.trim() ||
                 attachments.length ||

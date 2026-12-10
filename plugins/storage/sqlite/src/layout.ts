@@ -15,6 +15,7 @@ import {
   configureSqliteConnection,
   PA_EVENTS_SCHEMA_SQL,
   PA_MAIN_SCHEMA_SQL,
+  ORIGINAL_CONVERSATION_INDEX_SQL,
   PA_MEMORY_SCHEMA_SQL,
   SHARED_SCHEMA_SQL,
   SQLITE_V2_SCHEMA_VERSION,
@@ -459,6 +460,8 @@ export class SqliteV2Layout {
           busyTimeoutMs: this.busyTimeoutMs,
         });
         initializeSchemaAtomically(rw, slot.schemaSql);
+        // Existing split databases already have the current table layout.
+        if (physicalDomain === 'memory') rw.exec(ORIGINAL_CONVERSATION_INDEX_SQL);
       } catch (error) {
         closeQuietly(rw);
         throw error;

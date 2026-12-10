@@ -33,3 +33,100 @@ test('provider endpoints must keep embedded credentials out of the URL', () => {
   ])
     assert.throws(() => customModels([{ ...model, baseUrl }]));
 });
+
+test('custom models preserve validated reasoning and compat fields while omitting them from public catalog', () => {
+  const reasoningModel = {
+    ...model,
+    protocol: 'chat-completions',
+    reasoning: true,
+    compat: {
+      supportsReasoningEffort: true,
+      thinkingFormat: 'deepseek',
+    },
+  };
+  const [parsed] = customModels([reasoningModel]);
+  assert.equal(parsed.reasoning, true);
+  assert.deepEqual(parsed.compat, {
+    supportsReasoningEffort: true,
+    thinkingFormat: 'deepseek',
+  });
+  const [entry] = customCatalog([parsed]);
+  assert.deepEqual(entry, {
+    id: 'research',
+    provider: 'hh-team',
+    name: 'research',
+    source: 'custom',
+  });
+});
+
+test('custom model compat rejects unknown keys and unsupported thinking formats', () => {
+  assert.throws(() =>
+    customModels([
+      {
+        ...model,
+        protocol: 'chat-completions',
+        reasoning: true,
+        compat: { thinkingFormat: 'invalid-format' },
+      },
+    ]),
+  );
+  assert.throws(() =>
+    customModels([
+      {
+        ...model,
+        protocol: 'chat-completions',
+        reasoning: true,
+        compat: { unknownFlag: true },
+      },
+    ]),
+  );
+});
+
+test('custom model cross-field validation rejects contradictory reasoning and protocol combinations', () => {
+  assert.throws(
+    () =>
+      customModels([
+        {
+          ...model,
+          protocol: 'chat-completions',
+          reasoning: false,
+          compat: { supportsReasoningEffort: true, thinkingFormat: 'deepseek' },
+        },
+      ]),
+    /reasoning: true/,
+  );
+  assert.throws(
+    () =>
+      customModels([
+        {
+          ...model,
+          protocol: 'chat-completions',
+          compat: { supportsReasoningEffort: true },
+        },
+      ]),
+    /reasoning: true/,
+  );
+  assert.throws(
+    () =>
+      customModels([
+        {
+          ...model,
+          protocol: 'responses',
+          reasoning: true,
+          compat: { thinkingFormat: 'qwen-chat-template' },
+        },
+      ]),
+    /chat-completions/,
+  );
+
+  const [validResponses] = customModels([
+    {
+      ...model,
+      protocol: 'responses',
+      reasoning: true,
+      compat: { supportsReasoningEffort: true },
+    },
+  ]);
+  assert.equal(validResponses.reasoning, true);
+  assert.deepEqual(validResponses.compat, { supportsReasoningEffort: true });
+});
