@@ -191,9 +191,9 @@ export class ExtensionBridge {
     for (const alias of binding.aliases) this.aliases.delete(alias);
     this.bindings.delete(nativeId);
   }
-  async dispose(options?: { force?: boolean }): Promise<void> {
+  async dispose(): Promise<void> {
     if (this.disposed) return;
-    if (options?.force !== true && [...this.bindings.values()].some((b) => b.pending || b.invoke))
+    if ([...this.bindings.values()].some((b) => b.pending || b.invoke))
       throw new Error('Bridge in use');
     this.disposed = true;
     this.bindings.clear();

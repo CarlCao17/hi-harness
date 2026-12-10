@@ -3473,7 +3473,6 @@ async function startWithProvider(
           backgroundStop.abort();
           defaultSkillSyncStop.abort();
           conversations.setStartupHold?.(true);
-          nativeRuntime?.beginClose();
           const failures: unknown[] = [];
           for (const [stage, close] of [
             [
@@ -3549,7 +3548,6 @@ async function startWithProvider(
     backgroundStop.abort();
     defaultSkillSyncStop.abort();
     conversations.setStartupHold?.(true);
-    nativeRuntime?.beginClose();
     try {
       await bounded(
         Promise.allSettled([

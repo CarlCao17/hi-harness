@@ -77,14 +77,11 @@ export {
   prepareAgentWorkspace,
   localDirectoryHasEntries,
   isVisibleDirectoryName,
-  listDirectEntries,
   listDirectories,
   listRegularFiles,
-  readDirectRegularTextFile,
   writeDirectorySnapshot,
   syncDirectoryCopies,
   removeDirectory,
-  type DirectRegularTextReadResult,
 } from './local.js';
 export { readPackageAsset } from './package-asset.js';
 export {

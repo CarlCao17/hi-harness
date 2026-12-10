@@ -1129,26 +1129,11 @@ export async function assembleRuntime(
     tools,
     followups,
     updates,
-    beginClose: () => bundle.beginClose(),
     async close() {
       await outputs.close();
       await conversationIntegration?.close();
       await subagentResults.close();
-      let abortStuckPrewarm: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await bundle.close({
-          onActiveTurnsDrained() {
-            // All active execution turns have finished; if a background prewarm RPC
-            // (e.g. Codex thread/start) is still stuck, close the runtime host after 2s.
-            abortStuckPrewarm = setTimeout(() => {
-              void runtimes.close().catch(() => {});
-            }, 2_000);
-            abortStuckPrewarm.unref();
-          },
-        });
-      } finally {
-        if (abortStuckPrewarm !== undefined) clearTimeout(abortStuckPrewarm);
-      }
+      await conversations.close();
       await runtimes.close();
       await goalWorkspace.drain();
     },
