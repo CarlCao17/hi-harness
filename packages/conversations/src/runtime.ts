@@ -3169,7 +3169,18 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
     },
     async respondApproval(context, id, approvalId, decision) {
       const { turns } = await conversations.runtimeState(context, id);
-      const turn = turns.find((item) => item.state === 'awaiting_approval');
+      let turn = turns.find((item) => item.state === 'awaiting_approval');
+      if (!turn?.runId) {
+        const active = turns.find(
+          (item) => item.runId && (item.state === 'starting' || item.state === 'running'),
+        );
+        if (active?.runId) {
+          const found = await options.storage.transaction(context, (tx) =>
+            readRun(tx, context, active.runId!),
+          );
+          if (found?.detail.run.status === 'awaiting_approval') turn = active;
+        }
+      }
       if (!turn?.runId) throw new ApplicationError('conflict', 'No pending approval');
       await port.respondApproval!(context, turn.runId, approvalId, decision);
     },
