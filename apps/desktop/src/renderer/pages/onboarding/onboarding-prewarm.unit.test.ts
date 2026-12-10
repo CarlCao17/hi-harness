@@ -208,6 +208,10 @@ test('resolveSetupProfile and prewarmSetupCodex follow selection precedence and 
     { didPrewarm: false, events: [] },
   );
   assert.deepEqual(
+    await run({ preferredKind: 'pi', preferredProfile: 'pi-1', profiles: [codexReady, piReady] }),
+    { didPrewarm: false, events: [] },
+  );
+  assert.deepEqual(
     await run({
       preferredKind: 'codex',
       preferredProfile: 'codex-custom',

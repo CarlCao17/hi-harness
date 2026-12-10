@@ -90,11 +90,29 @@ private final class NotificationReadGate: @unchecked Sendable {
     }
 }
 
+private enum NotificationDatabaseWorkerError: Error {
+    case busy
+}
+
 private final class NotificationDatabaseWorker: @unchecked Sendable {
     static let shared = NotificationDatabaseWorker()
     private let queue = DispatchQueue(label: "dev.hh.desktop.notification-database", qos: .utility)
     private let lock = NSLock()
     private var queuedCount = 0
+
+    private func tryAcquireSlot() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard queuedCount < 3 else { return false }
+        queuedCount += 1
+        return true
+    }
+
+    private func releaseSlot() {
+        lock.lock()
+        queuedCount -= 1
+        lock.unlock()
+    }
 
     func read(
         path: String,
@@ -104,22 +122,16 @@ private final class NotificationDatabaseWorker: @unchecked Sendable {
         timeoutSeconds: Double? = nil
     ) async throws -> NotificationPage {
         try Task.checkCancellation()
-        lock.lock()
-        guard queuedCount < 2 else {
-            lock.unlock()
-            throw CollectorError.permissionOrDatabaseUnavailable
+        guard tryAcquireSlot() else {
+            throw NotificationDatabaseWorkerError.busy
         }
-        queuedCount += 1
-        lock.unlock()
 
         let gate = NotificationReadGate()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 gate.attach(continuation)
                 if Task.isCancelled {
-                    lock.lock()
-                    queuedCount -= 1
-                    lock.unlock()
+                    releaseSlot()
                     gate.finish(.failure(CancellationError()))
                     return
                 }
@@ -129,11 +141,7 @@ private final class NotificationDatabaseWorker: @unchecked Sendable {
                     }
                 }
                 queue.async { [self] in
-                    defer {
-                        lock.lock()
-                        queuedCount -= 1
-                        lock.unlock()
-                    }
+                    defer { releaseSlot() }
                     if gate.isFinished { return }
                     do {
                         let page = try readNotifications(

@@ -440,3 +440,215 @@ test('deferBackgroundResume runs channel restore concurrently in background with
   assert.ok(events.indexOf('slow-channel-a.end') < events.indexOf('storage.close'));
   assert.ok(events.indexOf('slow-channel-b.end') < events.indexOf('storage.close'));
 });
+
+test('deferred channel restore serializes with concurrent disconnect and isolates per-channel read failures', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'hh-deferred-startup-restore-race-'));
+  t.after(async () => {
+    resetLogging();
+    await rm(root, { recursive: true, force: true });
+  });
+  const dataRoot = join(root, 'data');
+  const runtimeConfigPath = join(root, 'native-profiles.json');
+  await writeFile(runtimeConfigPath, '{"profiles":[]}\n');
+  const baseInstalled = await createCatalog(root);
+
+  const opened = await openRuntimeStorage({
+    dataRoot,
+    exclusive: false,
+    installedPlugins: baseInstalled,
+  });
+  t.after(() => closeRuntimeStorage(opened).catch(() => {}));
+
+  let failFirstBrokenRead = true;
+  const origTransaction = opened.storage.transaction.bind(opened.storage);
+  opened.storage.transaction = async (context, fn, options) =>
+    origTransaction(
+      context,
+      (tx) => {
+        const wrappedTx = {
+          ...tx,
+          get: async (collection, id) => {
+            if (
+              failFirstBrokenRead &&
+              collection === 'connections' &&
+              id === JSON.stringify(['local-user', 'broken-channel'])
+            ) {
+              failFirstBrokenRead = false;
+              throw new Error('simulated_storage_read_error');
+            }
+            return tx.get(collection, id);
+          },
+        };
+        return fn(wrappedTx);
+      },
+      options,
+    );
+
+  const appFetchStarted = Promise.withResolvers();
+  const releaseAppFetch = Promise.withResolvers();
+  const healthyStarted = Promise.withResolvers();
+  const raceStartCalls = [];
+
+  const makeSimpleChannel = (id, onStart) => ({
+    id,
+    pluginId: id,
+    configurationOptional: true,
+    async configure() {
+      const manifest = {
+        id,
+        kind: 'channel',
+        version: '0.1.0',
+        contractVersion: 1,
+        implementation: 'implemented',
+      };
+      const registration = {
+        connectionId: id,
+        enabledByDefault: true,
+        plugin: {
+          manifest,
+          async create() {
+            return {
+              capabilities: () => ({ ingress: [], outbound: false, resumable: true }),
+              async start() {
+                onStart?.();
+              },
+              async stop() {},
+            };
+          },
+        },
+      };
+      return {
+        manifest,
+        registration,
+        async applications() {
+          return { categories: [], applications: [] };
+        },
+        bind() {
+          return registration;
+        },
+        async close() {},
+      };
+    },
+  });
+
+  const makeRaceDeployment = (pluginId, appId) => ({
+    id: pluginId,
+    pluginId,
+    configurationOptional: true,
+    async configure() {
+      const manifest = {
+        id: pluginId,
+        kind: 'channel',
+        version: '0.1.0',
+        contractVersion: 1,
+        implementation: 'implemented',
+      };
+      return {
+        manifest,
+        async applications() {
+          appFetchStarted.resolve();
+          await releaseAppFetch.promise;
+          return {
+            categories: [],
+            applications: [
+              {
+                applicationId: appId,
+                pluginId,
+                presentation: { name: 'Race App', description: 'Loaded from deployment' },
+              },
+            ],
+          };
+        },
+        bind(_context, applicationId, connectionId) {
+          return {
+            connectionId,
+            applicationId,
+            plugin: {
+              manifest,
+              presentation: { name: applicationId },
+              async create() {
+                return {
+                  capabilities: () => ({ ingress: [], outbound: false, resumable: true }),
+                  async start() {
+                    raceStartCalls.push(connectionId);
+                  },
+                  async stop() {},
+                };
+              },
+            },
+          };
+        },
+        async close() {},
+      };
+    },
+  });
+
+  // Seed a bound connection that needs presentation backfill and was previously connected.
+  const scope = { tenantId: 'default', accountId: 'local-user', agentId: 'default' };
+  const seedCtx = {
+    scope,
+    tenantId: 'default',
+    principalId: 'local-user',
+    requestId: 'seed',
+  };
+  await origTransaction(seedCtx, async (tx) => {
+    await tx.put('connections', {
+      id: JSON.stringify(['local-user', 'race-conn']),
+      expectedRevision: null,
+      value: {
+        connectionId: 'race-conn',
+        pluginId: 'race-plugin',
+        applicationId: 'race-app',
+        state: 'connected',
+      },
+    });
+  });
+
+  const installed = {
+    ...baseInstalled,
+    channels: () => [
+      makeSimpleChannel('broken-channel'),
+      makeSimpleChannel('healthy-channel', () => healthyStarted.resolve()),
+      makeRaceDeployment('race-plugin', 'race-app'),
+    ],
+  };
+
+  const service = await startRuntimeService(makeConfig(root, dataRoot, { runtimeConfigPath }), {
+    installedPlugins: installed,
+    storage: opened.storage,
+    deferBackgroundResume: true,
+    diagnostics: { logPath: join(root, 'runtime.log') },
+    createConversationIntegration: stubIntegration(async () => {}),
+  });
+  t.after(async () => {
+    releaseAppFetch.resolve();
+    await service.stop();
+  });
+
+  // Healthy sibling channel must still connect even though broken-channel threw on storage read.
+  await healthyStarted.promise;
+  // Wait until race-conn restore is paused in deployment.applications() outside the lock.
+  await appFetchStarted.promise;
+
+  // User disconnects race-conn while restore is still fetching presentation.
+  const disconnectRes = await fetch(`${service.url}/v1/connections/race-conn/disconnect`, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer test-account-token-1234567890' },
+  });
+  assert.equal(disconnectRes.status, 200);
+
+  // Resume restore; it must observe the fresh 'disconnected' state and NOT reconnect race-conn.
+  releaseAppFetch.resolve();
+  await delay(50);
+
+  const listRes = await fetch(`${service.url}/v1/connections`, {
+    headers: { Authorization: 'Bearer test-account-token-1234567890' },
+  });
+  assert.equal(listRes.status, 200);
+  const connections = await listRes.json();
+  const raceConn = connections.find((c) => c.connectionId === 'race-conn');
+  const healthyConn = connections.find((c) => c.connectionId === 'healthy-channel');
+  assert.equal(raceConn?.state, 'disconnected');
+  assert.equal(raceStartCalls.length, 0);
+  assert.equal(healthyConn?.state, 'connected');
+});

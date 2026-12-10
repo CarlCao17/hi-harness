@@ -1162,7 +1162,10 @@ private final class DesktopTitlebarDragView: NSView {
             }
             return NSNull()
         case "desktopStatus":
-            var value: [String: Any] = ["notificationDatabase": await notificationAccessStatusAsync(), "verification": config.verification == true]
+            let version = identity.revision
+            let database = await notificationAccessStatusAsync()
+            guard version == identity.revision else { throw BridgeError(code: "identity_changed") }
+            var value: [String: Any] = ["notificationDatabase": database, "verification": config.verification == true]
             value["collector"] = collector.status()
             value["selectedApplications"] = collector.selectedApplications
             return value
@@ -1466,10 +1469,28 @@ private final class DesktopTitlebarDragView: NSView {
 }
 struct BridgeError: Error { let code: String }
 
-func notificationAccessStatusAsync() async -> String {
-    let source = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Group Containers/group.com.apple.usernoted/db2/db").path
-    var permission = "readable"
-    do { _ = try await readNotificationsAsync(path: source, afterTime: Date().timeIntervalSinceReferenceDate, afterSequence: 0, subscriptions: [:], timeoutSeconds: 1.0) }
-    catch { permission = (error as? CollectorError)?.rawValue ?? "unavailable" }
-    return permission
+@MainActor private final class NotificationAccessStatusProbe {
+    static let shared = NotificationAccessStatusProbe()
+    private var inFlight: Task<String, Never>?
+
+    func check() async -> String {
+        if let task = inFlight { return await task.value }
+        let task = Task<String, Never> {
+            let source = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Group Containers/group.com.apple.usernoted/db2/db").path
+            do {
+                _ = try await readNotificationsAsync(path: source, afterTime: Date().timeIntervalSinceReferenceDate, afterSequence: 0, subscriptions: [:], timeoutSeconds: 1.0)
+                return "readable"
+            } catch {
+                return (error as? CollectorError)?.rawValue ?? "unavailable"
+            }
+        }
+        inFlight = task
+        let result = await task.value
+        if inFlight == task { inFlight = nil }
+        return result
+    }
+}
+
+@MainActor func notificationAccessStatusAsync() async -> String {
+    await NotificationAccessStatusProbe.shared.check()
 }

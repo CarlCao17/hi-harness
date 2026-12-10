@@ -2459,77 +2459,79 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
       )
     )
       throw new ApplicationError('invalid_request', 'Model is unavailable for this Runtime');
-    const existingLive = live.get(key);
-    let confirmedLiveUpdate:
-      | {
-          entry: LiveSession;
-          previousRuntime: ContextPack['runtime'];
-          nextRuntime: NonNullable<ContextPack['runtime']>;
-          view: ConversationSession;
-        }
-      | undefined;
-    if (
-      selectedProfile.kind === 'dsh' &&
-      existingLive &&
-      existingLive.view.profileId === profileId &&
-      existingLive.adapter.isCurrent?.() !== false &&
-      existingLive.principalId === context.principalId &&
-      !existingLive.unconfirmedRunId &&
-      !existingLive.promptUpdateUnconfirmed &&
-      existingLive.adapter.updateSessionModel
-    ) {
-      const candidateModel =
-        effectiveModel && options.modelSelection
-          ? await options.modelSelection(context, effectiveModel)
-          : effectiveModel;
-      const modelChanged =
-        existingLive.view.model?.id !== candidateModel?.id ||
-        existingLive.view.model?.provider !== candidateModel?.provider ||
-        existingLive.view.model?.reasoningEffort !== candidateModel?.reasoningEffort;
-      if (modelChanged && existingLive.view.model?.provider === candidateModel?.provider) {
-        const nextRuntime: NonNullable<ContextPack['runtime']> = {
-          ...(existingLive.runtimeConfig ?? {}),
-        };
-        if (candidateModel) nextRuntime.model = candidateModel;
-        else delete nextRuntime.model;
-        const nextPack: ContextPack = {
-          scope: existingLive.scope,
-          owner: existingLive.owner,
-          contextId: randomUUID(),
-          checkpointVersion: 0,
-          promptRef: { id: 'session.model-update', version: '1.0.0' },
-          instruction: '',
-          sourceRefs: [],
-          inputVersions: {},
-          tokenBudget: 0,
-          runtime: nextRuntime,
-        };
-        try {
-          await existingLive.adapter.updateSessionModel(existingLive.session, nextPack);
-        } catch (error) {
-          reportError(context, selectedProfile.kind, 'conversation.model_update', error);
-          throw new ApplicationError(
-            'unavailable',
-            error instanceof Error ? error.message : 'Runtime rejected model update',
-          );
-        }
-        const nextView = { ...existingLive.view };
-        if (candidateModel) nextView.model = candidateModel;
-        else delete nextView.model;
-        confirmedLiveUpdate = {
-          entry: existingLive,
-          previousRuntime: existingLive.runtimeConfig,
-          nextRuntime,
-          view: nextView,
-        };
-      }
-    }
     const validateMs = Math.round(performance.now() - startedAt);
     const selectStartedAt = performance.now();
-    let selectionGen: number;
-    try {
-      selectionGen = await serializeSelection(key, async () => {
-        if (closed) throw new ApplicationError('unavailable', 'Conversation runtime closed');
+    const selectionGen = await serializeSelection(key, async () => {
+      if (closed) throw new ApplicationError('unavailable', 'Conversation runtime closed');
+      const existingLive = live.get(key);
+      let confirmedLiveUpdate:
+        | {
+            entry: LiveSession;
+            previousRuntime: ContextPack['runtime'];
+            nextRuntime: NonNullable<ContextPack['runtime']>;
+            view: ConversationSession;
+          }
+        | undefined;
+      if (
+        selectedProfile.kind === 'dsh' &&
+        existingLive &&
+        existingLive.view.profileId === profileId &&
+        existingLive.adapter.isCurrent?.() !== false &&
+        existingLive.principalId === context.principalId &&
+        !existingLive.unconfirmedRunId &&
+        !existingLive.promptUpdateUnconfirmed &&
+        existingLive.adapter.updateSessionModel
+      ) {
+        const candidateModel =
+          effectiveModel && options.modelSelection
+            ? await options.modelSelection(context, effectiveModel)
+            : effectiveModel;
+        const modelChanged =
+          existingLive.view.model?.id !== candidateModel?.id ||
+          existingLive.view.model?.provider !== candidateModel?.provider ||
+          existingLive.view.model?.reasoningEffort !== candidateModel?.reasoningEffort;
+        if (modelChanged && existingLive.view.model?.provider === candidateModel?.provider) {
+          const nextRuntime: NonNullable<ContextPack['runtime']> = {
+            ...(existingLive.runtimeConfig ?? {}),
+          };
+          if (candidateModel) nextRuntime.model = candidateModel;
+          else delete nextRuntime.model;
+          const nextPack: ContextPack = {
+            scope: existingLive.scope,
+            owner: existingLive.owner,
+            contextId: randomUUID(),
+            checkpointVersion: 0,
+            promptRef: { id: 'session.model-update', version: '1.0.0' },
+            instruction: '',
+            sourceRefs: [],
+            inputVersions: {},
+            tokenBudget: 0,
+            runtime: nextRuntime,
+          };
+          try {
+            await existingLive.adapter.updateSessionModel(existingLive.session, nextPack);
+          } catch (error) {
+            reportError(context, selectedProfile.kind, 'conversation.model_update', error);
+            throw new ApplicationError(
+              'unavailable',
+              error instanceof Error ? error.message : 'Runtime rejected model update',
+            );
+          }
+          if (!closed && live.get(key) === existingLive) {
+            const nextView = { ...existingLive.view };
+            if (candidateModel) nextView.model = candidateModel;
+            else delete nextView.model;
+            confirmedLiveUpdate = {
+              entry: existingLive,
+              previousRuntime: existingLive.runtimeConfig,
+              nextRuntime,
+              view: nextView,
+            };
+          }
+        }
+      }
+      if (closed) throw new ApplicationError('unavailable', 'Conversation runtime closed');
+      try {
         await conversations.selectProfile(
           context,
           id,
@@ -2538,7 +2540,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
           ['codex', 'pi'].includes(selectedProfile.kind) ? permission : null,
           sidechatDefault,
         );
-        if (confirmedLiveUpdate) {
+        if (confirmedLiveUpdate && live.get(key) === confirmedLiveUpdate.entry) {
           await options.storage.transaction(context, async (tx) => {
             const stored = await tx.get<ConversationSession[]>(sessionsCollection, id);
             if (!stored) return;
@@ -2560,45 +2562,45 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
           confirmedLiveUpdate.entry.configurationWithoutSystemPrompt =
             runtimeSessionConfigurationKey(confirmedLiveUpdate.nextRuntime, true, false);
         }
-        const nextGen = invalidateBackgroundOpening(key);
-        // Main conversation selection updates the shared agent profile/permission; also invalidate
-        // any in-flight background prewarms for other conversations (e.g. goals) in the same scope.
-        if (previous.purpose !== 'goal' && previous.purpose !== 'history') {
-          const scopePrefix = '[' + JSON.stringify(dataScopeKey(context.scope)) + ',';
-          const peerKeys = new Set<string>();
-          for (const k of openings.keys()) {
-            if (k !== key && k.startsWith(scopePrefix)) peerKeys.add(k);
-          }
-          for (const k of generations.keys()) {
-            if (k !== key && k.startsWith(scopePrefix)) peerKeys.add(k);
-          }
-          for (const peerKey of peerKeys) {
-            invalidateBackgroundOpening(peerKey);
-          }
+      } catch (error) {
+        if (confirmedLiveUpdate && live.get(key) === confirmedLiveUpdate.entry) {
+          await confirmedLiveUpdate.entry.adapter
+            .updateSessionModel?.(confirmedLiveUpdate.entry.session, {
+              scope: confirmedLiveUpdate.entry.scope,
+              owner: confirmedLiveUpdate.entry.owner,
+              contextId: randomUUID(),
+              checkpointVersion: 0,
+              promptRef: { id: 'session.model-update-rollback', version: '1.0.0' },
+              instruction: '',
+              sourceRefs: [],
+              inputVersions: {},
+              tokenBudget: 0,
+              ...(confirmedLiveUpdate.previousRuntime
+                ? { runtime: confirmedLiveUpdate.previousRuntime }
+                : {}),
+            })
+            .catch(() => {});
         }
-        return nextGen;
-      });
-    } catch (error) {
-      if (confirmedLiveUpdate) {
-        await confirmedLiveUpdate.entry.adapter
-          .updateSessionModel?.(confirmedLiveUpdate.entry.session, {
-            scope: confirmedLiveUpdate.entry.scope,
-            owner: confirmedLiveUpdate.entry.owner,
-            contextId: randomUUID(),
-            checkpointVersion: 0,
-            promptRef: { id: 'session.model-update-rollback', version: '1.0.0' },
-            instruction: '',
-            sourceRefs: [],
-            inputVersions: {},
-            tokenBudget: 0,
-            ...(confirmedLiveUpdate.previousRuntime
-              ? { runtime: confirmedLiveUpdate.previousRuntime }
-              : {}),
-          })
-          .catch(() => {});
+        throw error;
       }
-      throw error;
-    }
+      const nextGen = invalidateBackgroundOpening(key);
+      // Main conversation selection updates the shared agent profile/permission; also invalidate
+      // any in-flight background prewarms for other conversations (e.g. goals) in the same scope.
+      if (previous.purpose !== 'goal' && previous.purpose !== 'history') {
+        const scopePrefix = '[' + JSON.stringify(dataScopeKey(context.scope)) + ',';
+        const peerKeys = new Set<string>();
+        for (const k of openings.keys()) {
+          if (k !== key && k.startsWith(scopePrefix)) peerKeys.add(k);
+        }
+        for (const k of generations.keys()) {
+          if (k !== key && k.startsWith(scopePrefix)) peerKeys.add(k);
+        }
+        for (const peerKey of peerKeys) {
+          invalidateBackgroundOpening(peerKey);
+        }
+      }
+      return nextGen;
+    });
     const selectMs = Math.round(performance.now() - selectStartedAt);
     if (previous.purpose === 'history') {
       runtimeLog.info('conversation.select_runtime', {

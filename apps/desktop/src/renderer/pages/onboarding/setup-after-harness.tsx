@@ -198,7 +198,7 @@ export async function prewarmSetupCodex({
   startDesktopDefault?: (retry: boolean) => Promise<unknown>;
 }): Promise<boolean> {
   if (!access || pendingRuntime || !hasBridge) return false;
-  if (preferredKind && preferredKind !== 'codex' && !preferredProfile) return false;
+  if (preferredKind && preferredKind !== 'codex') return false;
   const signedIn = await (codexStatus
     ? codexStatus.then((status) => status?.signedIn)
     : readCodexInstallation(true).then(
