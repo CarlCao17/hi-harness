@@ -56,7 +56,6 @@ export function registerSpeechInput(
     Boolean(
       adapters.openTranscription ||
         speechProvider(config.baseUrl) !== 'openai' ||
-        new URL(config.baseUrl).hostname === 'api.openai.com' ||
         config.realtimeModel,
     );
   type Capture = {
