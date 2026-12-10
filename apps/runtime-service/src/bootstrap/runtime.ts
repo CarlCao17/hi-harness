@@ -1000,6 +1000,7 @@ export async function assembleRuntime(
         const profile = runtimes.list(context).find((item) => item.profileId === profileId);
         if (!profile) return;
         return modelUpgrade.select(profile.kind, async () => {
+          if (runtimes.isProfileStarting?.(profileId)) throw waitingForDesktopDefault;
           const status = runtimes.desktopDefaultStatus?.(context, profileId);
           if (status && status.availability !== 'ready') throw waitingForDesktopDefault;
           return runtimes.models!(context, profileId);
@@ -1008,7 +1009,7 @@ export async function assembleRuntime(
       .catch((error: unknown) => {
         if (error === waitingForDesktopDefault) {
           // The account can resume while this optional migration waits for the
-          // desktop connection. Leave the stored migration eligible for a later read.
+          // desktop connection or background-starting local harness. Leave it eligible for a later read.
           modelUpgrades.delete(scope);
           return;
         }
