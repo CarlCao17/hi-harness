@@ -3096,6 +3096,15 @@ async function startWithProvider(
       sessionDevice,
       canManageHost,
       agents,
+      async onAccountLogout(account) {
+        for (const { agentId } of await agents.list(account)) {
+          const context = await agents.resolve(account, agentId);
+          const { turns } = await conversations.runtimeState(context);
+          for (const turn of turns)
+            if (turn.state !== 'unknown_outcome')
+              await conversations.cancelTurn(context, turn.conversationId, turn.turnId);
+        }
+      },
       ...(nativeRuntime || opening
         ? {
             onAccountSession(context) {
