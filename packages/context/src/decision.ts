@@ -22,6 +22,7 @@ export async function compileDecisionContext(
         ...(rule.title ? { title: rule.title } : {}),
       }),
       section(`routing_rules[${index}].description`, structuredText(rule.description)),
+      ...(rule.rules?.length ? [section(`routing_rules[${index}].rules`, rule.rules)] : []),
       section(`routing_rules[${index}].progress`, structuredText(rule.progress)),
     ].join('\n\n'),
   );

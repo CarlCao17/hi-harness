@@ -9,6 +9,7 @@ export const RoutingRuleSchema = z.strictObject({
   target: EventTargetSchema,
   title: z.string().min(1).optional(),
   description: z.string().min(1),
+  rules: z.array(z.string()).optional(),
   progress: z.string(),
   todo: z.array(z.string()),
 });
