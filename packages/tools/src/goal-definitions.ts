@@ -92,6 +92,11 @@ export const goalToolInputs = {
       ),
   }),
   goals_notify: z.strictObject({
+    taskId: text
+      .optional()
+      .describe(
+        'If this update concerns one existing Task in this Goal, copy its exact taskId from tasks_edit or tasks_get. Main receives the verified reference with the summary.',
+      ),
     summary: text
       .max(32_000)
       .describe(

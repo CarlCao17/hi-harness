@@ -24,7 +24,7 @@ export interface GoalToolServiceOptions extends GoalMutationHooks {
   ): Promise<unknown>;
   notify?(
     context: RequestContext,
-    input: { summary: string; wake: 'now' | 'next' },
+    input: { summary: string; taskId?: string | undefined; wake: 'now' | 'next' },
     call: { origin: ToolOrigin; callId: string },
   ): Promise<unknown>;
 }
