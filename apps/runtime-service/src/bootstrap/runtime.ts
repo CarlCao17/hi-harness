@@ -125,6 +125,10 @@ const schema = z.strictObject({
         command: z.string().optional(),
         commandArgs: z.array(z.string()).optional(),
         sandbox: z.enum(['read-only', 'workspace-write']).optional(),
+        permissionsProfile: z
+          .string()
+          .regex(/^[a-zA-Z0-9_-]{1,100}$/)
+          .optional(),
         networkAccess: z.boolean().optional(),
         approvalPolicy: z.enum(['never', 'on-request']).optional(),
       }),
@@ -356,6 +360,9 @@ export async function assembleRuntime(
             // Product sessions own a writable workspace for notes and artifacts.
             // Explicit read-only profiles still take precedence.
             sandbox: profile.sandbox ?? 'workspace-write',
+            ...(profile.permissionsProfile
+              ? { permissionsProfile: profile.permissionsProfile }
+              : {}),
             networkAccess: profile.networkAccess ?? true,
             ...(profile.approvalPolicy ? { approvalPolicy: profile.approvalPolicy } : {}),
             env: {
