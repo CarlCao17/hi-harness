@@ -250,9 +250,9 @@ export const promptManifest = [
   },
   {
     id: 'goal.followup',
-    version: '1.8.0',
+    version: '1.10.0',
     status: 'draft',
-    templatePath: 'templates/goal/followup.v1.8.md',
+    templatePath: 'templates/goal/followup.v1.10.md',
     variables: ['drafts'],
   },
   {

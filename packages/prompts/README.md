@@ -2,7 +2,7 @@
 
 Main/Goal 的常驻系统指令、运行时提醒与输出审核使用英文。Decision 的角色、判断标准和事件路由继续使用原中文模板。交流时优先使用用户在对话中使用或明确约定的语言，其次是 App 显示语言、操作系统语言，最后用英语。同一规则用于 Agent 新写的任务、看板、卡片、Goal 和计划。内置计划的标题和说明按 App 显示语言选择简中或英文，缺失或不支持时用英文。记忆准入、召回与整理提示词继续使用各自原文。
 
-`goal.followup@1.8.0` 按草稿中保存的来源材料核对跟进方案。提供方可以补充周期和规则，用户对具体版本的明确确认仍是创建 Goal 的前提。
+`goal.followup@1.10.0` 按草稿中保存的来源材料核对跟进方案。精确主聊命令或同一 Run 内已接受的原生选项可授权激活对应草稿和修订。需要给出拒绝选项。
 
 Only matched Main events add `decision.main-followups@1.1.0` to routing and `conversation.event-followups@1.1.0` to execution. A match with a grounded personal check also includes `decision.main-checks@1.0.0` and `conversation.event-checks@1.0.0`. The model judges whether the current evidence changes a decision. Private updates still go through normal output review.
 

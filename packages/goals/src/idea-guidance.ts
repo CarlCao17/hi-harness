@@ -172,7 +172,7 @@ export function createIdeaGuidance(ports: {
             await prompts.render({
               id: 'goal.followup',
               requestOutputAvailable,
-              version: '1.8.0',
+              version: '1.10.0',
               variables: { drafts: JSON.stringify([draft]) },
             })
           ).text,
