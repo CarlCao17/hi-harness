@@ -50,11 +50,13 @@ import { messageReferenceMetadata } from './message-references.js';
 import { applyEvent, summarize } from './record.js';
 import { initialSidechatPermission } from './runtime-selection.js';
 import { getRunDetail, putRunDetail } from './run-details.js';
+import type { Work } from './conversation-rows.js';
 
 /** Native ledger: idempotency and binding. The Run body has one copy in `conversation-run-details`. */
 interface NativeRecord {
   principalId: string;
   requestHash: string;
+  requestKey?: string;
   binding: ConversationRunUpdate['binding'];
   /** Native text item → recorded message id, so replace/append updates one message. */
   items: Record<string, string>;
@@ -662,6 +664,10 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
         const found = await readRun(tx, context, runId);
         if (!found) throw new Error('run_record_missing');
         const { ledger, detail } = found;
+        if (event.type === 'token_usage' && ledger.requestKey) {
+          const work = await tx.get<Work>('conversation-work', ledger.requestKey);
+          if (work?.value.cancelRequested) return;
+        }
         // Real sequences are monotonic. Synthetic reconciliation events use sequence 0.
         if (event.sequence > 0 && detail.events.some((e) => e.sequence >= event.sequence)) return;
         if (
@@ -1012,6 +1018,7 @@ export function createRuntimeConversationService(options: RuntimeConversationOpt
       const ledger: NativeRecord = {
         principalId: context.principalId,
         requestHash: hash(request),
+        requestKey: request.requestKey,
         ...(!fresh && request.context.backgroundBudgetStage
           ? { backgroundBudgetStage: request.context.backgroundBudgetStage }
           : {}),

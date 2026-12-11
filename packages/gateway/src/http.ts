@@ -690,7 +690,10 @@ export class AccountController {
     const token = request.headers.authorization;
     if (!token?.startsWith('Bearer '))
       throw new ApplicationError('unauthenticated', 'Bearer token required');
-    await this.deps.accounts.logout(token.slice(7));
+    const bearer = token.slice(7);
+    const account = await this.deps.accounts.authenticate(bearer);
+    await this.deps.accounts.logout(bearer);
+    await this.deps.onAccountLogout?.(account);
     return { ok: true };
   }
   @Post('profile')
