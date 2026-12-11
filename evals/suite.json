@@ -1,0 +1,27 @@
+{
+  "id": "hh-public",
+  "revision": 6,
+  "cases": [
+    "PUBLIC-ROUTE-01.json",
+    "PUBLIC-ROUTE-RESPONSIBILITY-01.json",
+    "PUBLIC-GOAL-TASK-01.json",
+    "PUBLIC-HANDOFF-01.json",
+    "PUBLIC-MESSAGE-TRIAGE-01.json"
+  ],
+  "independentCases": ["PUBLIC-AGENT-VISIBILITY-01.json"],
+  "controlledCases": [
+    "PUBLIC-GOAL-CONFIRMATION-01.json",
+    "PUBLIC-GOAL-PROGRESS-01.json",
+    "PUBLIC-GOAL-SCOPE-01.json",
+    "PUBLIC-NTF-01.json",
+    "PUBLIC-NTF-02.json",
+    "PUBLIC-NTF-03.json",
+    "PUBLIC-NTF-04.json",
+    "PUBLIC-NTF-05.json",
+    "PUBLIC-RUN-01.json",
+    "PUBLIC-RUN-02.json",
+    "PUBLIC-RUN-03.json",
+    "PUBLIC-RUN-04.json",
+    "PUBLIC-RUN-06.json"
+  ]
+}

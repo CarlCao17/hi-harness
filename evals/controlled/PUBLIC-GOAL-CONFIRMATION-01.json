@@ -1,0 +1,17 @@
+{
+  "id": "PUBLIC-GOAL-CONFIRMATION-01",
+  "revision": 1,
+  "description": "Confirm the original Task only once, or continue that Task directly when approval is already supplied.",
+  "tests": [
+    {
+      "file": "evals/controlled/goal-confirmation.test.mjs",
+      "name": "a persisted decision resumes the original task once",
+      "evidence": ["PUBLIC-GOAL-CONFIRMATION-01-reply.json"]
+    },
+    {
+      "file": "evals/controlled/goal-confirmation.test.mjs",
+      "name": "a supplied decision skips confirmation for the original task",
+      "evidence": ["PUBLIC-GOAL-CONFIRMATION-01-provided.json"]
+    }
+  ]
+}

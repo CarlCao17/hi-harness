@@ -1,0 +1,12 @@
+{
+  "id": "PUBLIC-RUN-06",
+  "revision": 1,
+  "description": "Follow a tool Span to the originating Turn, read the durable Run, and verify that Trace and Run readback are scoped to the issuing account.",
+  "tests": [
+    {
+      "file": "evals/controlled/run-reliability-host.test.mjs",
+      "name": "PUBLIC-RUN-06: resolve a tool Span to the submitted Turn and independently read its durable Run",
+      "evidence": ["PUBLIC-RUN-06.json"]
+    }
+  ]
+}

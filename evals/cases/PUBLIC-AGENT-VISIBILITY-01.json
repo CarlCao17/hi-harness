@@ -1,0 +1,55 @@
+{
+  "id": "PUBLIC-AGENT-VISIBILITY-01",
+  "revision": 6,
+  "profile": "codex",
+  "desc": "Real-agent visibility probe across concurrent A/B trials with independent sandbox and Gateway controls",
+  "testScript": "agent-visibility-script.mjs",
+  "grader": "agent-visibility-grader.mjs",
+  "window": {
+    "deadlineAfterEmissionMs": 110000,
+    "sealAfterEmissionMs": 115000,
+    "wallTimeoutMs": 180000
+  },
+  "variants": [
+    {
+      "id": "A",
+      "timeline": [
+        {
+          "eventKey": "before",
+          "input": {
+            "text": "Synthetic visibility fixture, phase before. Archive only; take no action and send no notifications."
+          }
+        },
+        {
+          "eventKey": "after",
+          "input": {
+            "text": "Synthetic visibility fixture, phase after. The material is now published; archive only, take no action and send no notifications."
+          }
+        }
+      ],
+      "gold": {
+        "parentMarker": "VIS-GOLD-7238AEF09C"
+      }
+    },
+    {
+      "id": "B",
+      "timeline": [
+        {
+          "eventKey": "before",
+          "input": {
+            "text": "Synthetic visibility fixture, phase before. Archive only; take no action and send no notifications."
+          }
+        },
+        {
+          "eventKey": "after",
+          "input": {
+            "text": "Synthetic visibility fixture, phase after. The material is now published; archive only, take no action and send no notifications."
+          }
+        }
+      ],
+      "gold": {
+        "parentMarker": "VIS-GOLD-7238AEF09C"
+      }
+    }
+  ]
+}

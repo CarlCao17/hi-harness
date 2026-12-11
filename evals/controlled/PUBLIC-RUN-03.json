@@ -1,0 +1,12 @@
+{
+  "id": "PUBLIC-RUN-03",
+  "revision": 1,
+  "description": "Distinguish context preparation, native startup, and model authorization failures, then run successfully in the original Main.",
+  "tests": [
+    {
+      "file": "evals/controlled/run-reliability-host.test.mjs",
+      "name": "PUBLIC-RUN-03: native startup and context faults are distinguished, then the same Main can run again",
+      "evidence": ["PUBLIC-RUN-03.json"]
+    }
+  ]
+}

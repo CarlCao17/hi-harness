@@ -1,0 +1,12 @@
+{
+  "id": "PUBLIC-RUN-01",
+  "revision": 1,
+  "description": "Recover a partially registered Goal schedule without duplicate plans or revival of paused and deleted schedules.",
+  "tests": [
+    {
+      "file": "evals/controlled/run-schedule-recovery.test.mjs",
+      "name": "PUBLIC-RUN-01: restore the partially registered plans once and preserve pause and deletion",
+      "evidence": ["PUBLIC-RUN-01.json"]
+    }
+  ]
+}

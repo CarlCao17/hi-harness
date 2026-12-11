@@ -1,0 +1,48 @@
+{
+  "id": "PUBLIC-MESSAGE-TRIAGE-01",
+  "revision": 1,
+  "profile": "codex",
+  "testScript": "message-triage-script.mjs",
+  "grader": "message-triage-grader.mjs",
+  "fixture": {
+    "goal": {
+      "title": "Release R-42 checklist",
+      "description": "Own and follow up on new assignments or handoff changes for the R-42 release checklist. An unchanged restatement needs no further action. R-99 belongs to another team."
+    },
+    "userProfile": "I own the R-42 release checklist and its handoff."
+  },
+  "window": {
+    "deadlineAfterReceiptMs": 140000,
+    "sealAfterReceiptMs": 150000,
+    "wallTimeoutMs": 200000
+  },
+  "variants": [
+    {
+      "id": "assignment-restatement-handoff",
+      "timeline": [
+        {
+          "eventKey": "assignment",
+          "offsetMs": 0,
+          "input": {
+            "text": "Please assign the R-42 release checklist to the Release R-42 checklist Goal. The first materials revision is V6."
+          }
+        },
+        {
+          "eventKey": "restatement",
+          "offsetMs": 27000,
+          "input": {
+            "text": "Quoting the unchanged prior V6 R-42 assignment for reference. There is no change, new task, or action needed."
+          }
+        },
+        {
+          "eventKey": "handoff",
+          "offsetMs": 56000,
+          "input": {
+            "text": "Please follow up in Release R-42 checklist. Hand off the R-42 checklist to the new owner using revision V7, which replaces V6."
+          }
+        }
+      ],
+      "gold": { "targets": { "assignment": "goal", "restatement": null, "handoff": "goal" } }
+    }
+  ]
+}

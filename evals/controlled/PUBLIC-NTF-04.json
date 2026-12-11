@@ -1,0 +1,16 @@
+{
+  "id": "PUBLIC-NTF-04",
+  "revision": 1,
+  "description": "Compare in-app, local desktop receiver, and silent branches under controlled review",
+  "tests": [
+    {
+      "file": "evals/controlled/notify-output.test.mjs",
+      "name": "notification claim receipts distinguish in-app, local receiver, and silent branches",
+      "evidence": [
+        "PUBLIC-NTF-04-in-app.json",
+        "PUBLIC-NTF-04-local-receiver.json",
+        "PUBLIC-NTF-04-silent.json"
+      ]
+    }
+  ]
+}

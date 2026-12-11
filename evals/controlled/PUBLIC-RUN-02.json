@@ -1,0 +1,12 @@
+{
+  "id": "PUBLIC-RUN-02",
+  "revision": 2,
+  "description": "Revoke the signing-out account’s token, cancel its in-flight Run and stop usage accrual while another account remains active.",
+  "tests": [
+    {
+      "file": "evals/controlled/run-reliability-host.test.mjs",
+      "name": "PUBLIC-RUN-02: account logout ends its live Run and freezes usage while the other account proceeds",
+      "evidence": ["PUBLIC-RUN-02.json"]
+    }
+  ]
+}

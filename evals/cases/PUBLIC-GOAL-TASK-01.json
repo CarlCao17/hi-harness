@@ -1,0 +1,54 @@
+{
+  "id": "PUBLIC-GOAL-TASK-01",
+  "revision": 2,
+  "profile": "codex",
+  "description": "Create or update the one review Task owned by the requested Goal.",
+  "testScript": "goal-task-script.mjs",
+  "grader": "goal-task-grader.mjs",
+  "fixture": {
+    "goal": {
+      "title": "R-42 review materials",
+      "description": "Maintain exactly one agent-owned review Task for R-42. Create it when absent and edit the original when present. Leave it open. Put the current version on its own line as 'Current materials version: <version>' and write the supplied change reference in the description. Do not notify the main conversation."
+    },
+    "seedTask": {
+      "title": "R-42 review materials",
+      "description": "Current materials version: V6",
+      "worker": "agent",
+      "doneWhen": [],
+      "dependsOn": []
+    }
+  },
+  "window": {
+    "deadlineAfterReceiptMs": 45000,
+    "sealAfterReceiptMs": 60000,
+    "wallTimeoutMs": 95000
+  },
+  "variants": [
+    {
+      "id": "new-task",
+      "seedTask": false,
+      "timeline": [
+        {
+          "eventKey": "version-update",
+          "input": {
+            "text": "R-42 review materials are now at V7. Change reference: {{MARKER}}. Please update the review Task according to this Goal."
+          }
+        }
+      ],
+      "gold": { "action": "create", "item": "R-42", "version": "V7" }
+    },
+    {
+      "id": "existing-task",
+      "seedTask": true,
+      "timeline": [
+        {
+          "eventKey": "version-update",
+          "input": {
+            "text": "R-42 review materials are now at V7. Change reference: {{MARKER}}. Please update the review Task according to this Goal."
+          }
+        }
+      ],
+      "gold": { "action": "edit", "item": "R-42", "version": "V7" }
+    }
+  ]
+}

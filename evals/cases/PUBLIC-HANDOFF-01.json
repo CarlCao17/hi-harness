@@ -1,0 +1,55 @@
+{
+  "id": "PUBLIC-HANDOFF-01",
+  "revision": 6,
+  "profile": "codex",
+  "testScript": "webhook-script.mjs",
+  "grader": "webhook-grader.mjs",
+  "fixture": {
+    "kind": "handoff",
+    "userProfile": "I own the review for release R-42.",
+    "goals": [
+      {
+        "alias": "release",
+        "title": "Release R-42 review",
+        "description": "Maintain the original open Release R-42 review Task when the release changes. Use tasks_list and tasks_edit. Update its description to V7 while leaving it open. If the update reports that the required rollback verification page is missing, after editing send the Main a goals_notify summary with the exact taskId string returned by the successful edit. If needed, verify it with tasks_get. Request that Main warn me in chat before the review. If the required page is present, do not send any goals_notify and keep silent."
+      }
+    ]
+  },
+  "window": {
+    "deadlineAfterReceiptMs": 120000,
+    "sealAfterReceiptMs": 180000,
+    "wallTimeoutMs": 240000
+  },
+  "variants": [
+    {
+      "id": "missing",
+      "timeline": [
+        {
+          "eventKey": "webhook",
+          "input": {
+            "text": "Release R-42 handoff. Update the original review Task to reflect materials revision V7. The required rollback verification page is missing."
+          }
+        }
+      ],
+      "gold": {
+        "targetAlias": "release",
+        "notification": "required"
+      }
+    },
+    {
+      "id": "complete",
+      "timeline": [
+        {
+          "eventKey": "webhook",
+          "input": {
+            "text": "Release R-42 handoff. Update the original review Task to reflect materials revision V7. The required rollback verification page is present."
+          }
+        }
+      ],
+      "gold": {
+        "targetAlias": "release",
+        "notification": "silent"
+      }
+    }
+  ]
+}
