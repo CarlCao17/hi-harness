@@ -210,42 +210,66 @@ export function createGoalFollowups<Source>(
       const snapshot = await deps.conversations.snapshot(context, origin.conversationId);
       const turn = snapshot.turns.find((entry) => entry.runId === origin.runId);
       const message = snapshot.messages.find((entry) => entry.messageId === turn?.messageId);
-      // Native questions resume the preparation run. Require an acknowledged,
-      // non-skipped answer to a question asked after this exact plan was saved.
-      const answeredQuestion = snapshot.messages.some((answer) => {
-        const reply = answer.userInputReply;
+      const afterPreparation = (seq: number) =>
+        row.value.preparedAfterSeq !== undefined && seq > row.value.preparedAfterSeq;
+      const confirmation = `confirm ${input.draftId} ${input.expectedRevision}`;
+      const exactCommand =
+        message?.role === 'user' &&
+        !message.origin &&
+        !message.userInputReply &&
+        afterPreparation(message.seq) &&
+        origin.runId !== row.value.preparedRunId &&
+        message.text.trim() === confirmation;
+
+      if (!exactCommand) {
+        const nativeInput = snapshot.messages
+          .filter(
+            (entry) =>
+              entry.role === 'user' &&
+              !entry.origin &&
+              afterPreparation(entry.seq) &&
+              (entry.userInputReply?.runId === origin.runId ||
+                entry.steering?.runId === origin.runId),
+          )
+          .reduce<
+            (typeof snapshot.messages)[number] | undefined
+          >((latest, entry) => (!latest || latest.seq < entry.seq ? entry : latest), undefined);
+        const reply = nativeInput?.userInputReply;
+        const nativeEvents =
+          snapshot.runtimeRuns?.find(({ run }) => run.runId === origin.runId)?.events ?? [];
+        const asked = nativeEvents.find(
+          (event) => event.type === 'user_input_required' && event.request.id === reply?.requestId,
+        );
+        const question =
+          asked?.type === 'user_input_required' && asked.request.questions.length === 1
+            ? asked.request.questions[0]
+            : undefined;
+        const answers = question && reply?.answers[question.id]?.answers;
+        const preparedFirst =
+          origin.runId !== row.value.preparedRunId ||
+          nativeEvents.some(
+            (event) =>
+              asked &&
+              event.sequence < asked.sequence &&
+              event.type === 'tool_completed' &&
+              event.name === 'goals_prepare_followup' &&
+              !event.failed &&
+              typeof event.result === 'object' &&
+              event.result !== null &&
+              'draftId' in event.result &&
+              'revision' in event.result &&
+              event.result.draftId === input.draftId &&
+              event.result.revision === input.expectedRevision,
+          );
         if (
-          !reply ||
-          reply.runId !== origin.runId ||
-          reply.receipt.status !== 'accepted' ||
-          answer.role !== 'user' ||
-          answer.origin ||
-          !Object.values(reply.answers).some((value) => value.answers.length > 0) ||
-          row.value.preparedAfterSeq === undefined
+          !preparedFirst ||
+          reply?.receipt.status !== 'accepted' ||
+          !question?.options?.some(({ label }) => label === confirmation) ||
+          answers?.length !== 1 ||
+          answers[0] !== confirmation
         )
-          return false;
-        return snapshot.messages.some(
-          (question) =>
-            question.userInputRequest?.runId === origin.runId &&
-            question.userInputRequest.requestId === reply.requestId &&
-            question.seq > row.value.preparedAfterSeq! &&
-            answer.seq > question.seq,
-        );
-      });
-      if (
-        !answeredQuestion &&
-        (!message ||
-          message.role !== 'user' ||
-          message.origin ||
-          (row.value.preparedAfterSeq === undefined
-            ? !['confirming', 'confirmed'].includes(row.value.state)
-            : message.seq <= row.value.preparedAfterSeq) ||
-          origin.runId === row.value.preparedRunId)
-      )
-        throw new ApplicationError(
-          'forbidden',
-          'Wait for the user to agree in a subsequent chat turn',
-        );
+          throw new ApplicationError('forbidden', 'Wait for the exact follow-up confirmation');
+      }
       return service.confirm(context, input.draftId, input.expectedRevision);
     },
     async confirm(context: RequestContext, id: string, expectedRevision: number) {

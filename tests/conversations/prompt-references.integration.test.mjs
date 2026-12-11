@@ -78,7 +78,7 @@ test('restricted conversation templates omit instructions for the unavailable ou
 
 test('restricted follow-up instructions preserve the contents of a user draft', async () => {
   const draft = JSON.stringify([{ description: 'The user mentioned request_output.' }]);
-  const input = { id: 'goal.followup', version: '1.8.0', variables: { drafts: draft } };
+  const input = { id: 'goal.followup', version: '1.10.0', variables: { drafts: draft } };
   const normal = await prompts.render(input);
   const restricted = await prompts.render({ ...input, requestOutputAvailable: false });
   assert.match(normal.text, /Use request_output for findings/);
@@ -87,5 +87,5 @@ test('restricted follow-up instructions preserve the contents of a user draft', 
     restricted.text.replace(draft, ''),
     /request_output|content.type=questionnaire/,
   );
-  assert.match(restricted.text, /receiving an explicit affirmative response/);
+  assert.match(restricted.text, /the selected option is accepted or after the exact human message/);
 });
