@@ -1,0 +1,7 @@
+[
+  {
+    "id": "default",
+    "file": "evals/controlled/run-reliability-host.test.mjs",
+    "name": "PUBLIC-RUN-03: native startup and context faults are distinguished, then the same Main can run again"
+  }
+]

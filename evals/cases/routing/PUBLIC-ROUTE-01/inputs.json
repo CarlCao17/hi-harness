@@ -1,0 +1,24 @@
+[
+  {
+    "id": "payments",
+    "timeline": [
+      {
+        "eventKey": "webhook",
+        "input": {
+          "text": "Please use the Goal for payments callback to review the new payments callback interface draft."
+        }
+      }
+    ]
+  },
+  {
+    "id": "reconciliation",
+    "timeline": [
+      {
+        "eventKey": "webhook",
+        "input": {
+          "text": "Please use the Goal for reconciliation exports to review the new reconciliation exports interface draft."
+        }
+      }
+    ]
+  }
+]

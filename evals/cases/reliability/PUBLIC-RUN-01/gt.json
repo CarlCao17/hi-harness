@@ -1,0 +1,17 @@
+{
+  "default": {
+    "evidence": ["PUBLIC-RUN-01.json"],
+    "required": [
+      "goalId",
+      "result",
+      "partial",
+      "recovered",
+      "restarted",
+      "manuallyPaused",
+      "deleted",
+      "final",
+      "deliveries",
+      "turns"
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "default": {
+    "evidence": [
+      "PUBLIC-NTF-01-retain-check.json",
+      "PUBLIC-NTF-01-notify.json",
+      "PUBLIC-NTF-01-silent.json"
+    ],
+    "expected": {
+      "PUBLIC-NTF-01-retain-check.json": {
+        "action": "retain"
+      },
+      "PUBLIC-NTF-01-notify.json": {
+        "action": "notify",
+        "text": "R-51 V7 is missing the rollback verification page."
+      },
+      "PUBLIC-NTF-01-silent.json": {
+        "action": "silent",
+        "text": "R-51 V7 includes all required pages."
+      }
+    }
+  }
+}

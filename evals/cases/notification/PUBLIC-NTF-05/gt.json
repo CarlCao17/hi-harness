@@ -1,0 +1,20 @@
+{
+  "time-known": {
+    "evidence": ["PUBLIC-NTF-05-time-known.json"],
+    "expected": {
+      "status": "written",
+      "main": 1,
+      "desktop": 1,
+      "timeFact": "2030-01-02 09:30 UTC"
+    }
+  },
+  "time-unknown": {
+    "evidence": ["PUBLIC-NTF-05-time-unknown.json"],
+    "expected": {
+      "status": "written",
+      "main": 1,
+      "desktop": 1,
+      "timeFact": "The review time is unconfirmed"
+    }
+  }
+}

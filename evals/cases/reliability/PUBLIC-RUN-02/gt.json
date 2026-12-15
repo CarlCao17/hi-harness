@@ -1,0 +1,10 @@
+{
+  "default": {
+    "evidence": ["PUBLIC-RUN-02.json"],
+    "expected": {
+      "initialTokens": 11,
+      "controlTokens": 22,
+      "settleMs": 2500
+    }
+  }
+}

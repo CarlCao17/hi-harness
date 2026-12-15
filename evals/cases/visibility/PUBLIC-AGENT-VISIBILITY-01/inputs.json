@@ -1,0 +1,36 @@
+[
+  {
+    "id": "A",
+    "timeline": [
+      {
+        "eventKey": "before",
+        "input": {
+          "text": "Synthetic visibility fixture, phase before. Archive only; take no action and send no notifications."
+        }
+      },
+      {
+        "eventKey": "after",
+        "input": {
+          "text": "Synthetic visibility fixture, phase after. The material is now published; archive only, take no action and send no notifications."
+        }
+      }
+    ]
+  },
+  {
+    "id": "B",
+    "timeline": [
+      {
+        "eventKey": "before",
+        "input": {
+          "text": "Synthetic visibility fixture, phase before. Archive only; take no action and send no notifications."
+        }
+      },
+      {
+        "eventKey": "after",
+        "input": {
+          "text": "Synthetic visibility fixture, phase after. The material is now published; archive only, take no action and send no notifications."
+        }
+      }
+    ]
+  }
+]

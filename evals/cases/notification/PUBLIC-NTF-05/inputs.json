@@ -1,0 +1,32 @@
+[
+  {
+    "id": "time-known",
+    "file": "evals/controlled/notify-output.test.mjs",
+    "name": "notification replay and merged requests preserve the source time and one local receipt - time-known",
+    "input": {
+      "window": {
+        "deadlineMs": 2500,
+        "sealMs": 3000
+      },
+      "source": "The R-55 review is confirmed for 2030-01-02 09:30 UTC.",
+      "candidate": "Prepare R-55 review materials. The review is at 2030-01-02 09:30 UTC.",
+      "review": "now",
+      "repeat": true
+    }
+  },
+  {
+    "id": "time-unknown",
+    "file": "evals/controlled/notify-output.test.mjs",
+    "name": "notification replay and merged requests preserve the source time and one local receipt - time-unknown",
+    "input": {
+      "window": {
+        "deadlineMs": 2500,
+        "sealMs": 3000
+      },
+      "source": "Prepare R-55 review materials. The review time is unconfirmed.",
+      "candidate": "Prepare R-55 review materials. The review time is unconfirmed.",
+      "review": "now",
+      "repeat": true
+    }
+  }
+]

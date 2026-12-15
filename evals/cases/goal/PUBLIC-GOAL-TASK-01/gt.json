@@ -1,0 +1,12 @@
+{
+  "new-task": {
+    "action": "create",
+    "item": "R-42",
+    "version": "V7"
+  },
+  "existing-task": {
+    "action": "edit",
+    "item": "R-42",
+    "version": "V7"
+  }
+}

@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { readJson, optionalJson, writeJson } from './files.mjs';
-import { createTrialClock } from './product-runtime.mjs';
+import { openTrialEnvironment } from './trial-environment.mjs';
 import { trialCodexHome } from './trial-integrity.mjs';
 
 const [inputPath, parentPid, processToken] = process.argv.slice(2);
 const input = await readJson(inputPath);
 const slotDir = dirname(inputPath);
 const { admission, variant, fixture, window, model, script, productRoot } = input;
-const cleanup = [];
-const logs = [];
+let active;
 const trial = {
   admission,
   receipts: [],
@@ -45,17 +43,24 @@ try {
     await delay(30);
   }
   phase = 'fixture';
-  const directory = join(slotDir, 'product');
-  await mkdir(directory, { mode: 0o700 });
-  const clock = createTrialClock(trial, window);
+  active = await openTrialEnvironment({
+    kind: input.environment,
+    trial,
+    window,
+    fixture,
+    model,
+    productRoot,
+    codexHome,
+    slotDir,
+  });
+  const { environment, adapter } = active;
+  const { clock } = environment;
   const { prepare } = await import(pathToFileURL(script).href);
   const prepared = await prepare({ variants: [variant] }, fixture, variant.id, {
-    environment: { directory, clock, codexHome, model },
+    environment,
     trial,
     archive,
-    logs,
-    defer: (close) => cleanup.push(close),
-    productRoot,
+    adapter,
   });
   clock.assertReady();
   phase = 'ingress';
@@ -78,9 +83,9 @@ try {
   });
   process.exitCode = 1;
 } finally {
-  for (const close of cleanup.reverse()) {
+  if (active) {
     try {
-      await close();
+      await active.close();
     } catch (error) {
       await writeJson(join(slotDir, 'cleanup-error.json'), {
         admission,

@@ -1,0 +1,6 @@
+{
+  "default": {
+    "evidence": ["PUBLIC-RUN-06.json"],
+    "required": ["input", "trace", "run", "turnRead", "denied", "foreign", "foreignAccess", "wire"]
+  }
+}

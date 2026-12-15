@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-RUN-02",
+  "revision": 2,
+  "suites": ["reliability", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "logout",
+  "description": "Revoke the signing-out account’s token, cancel its in-flight Run and stop usage accrual while another account remains active."
+}

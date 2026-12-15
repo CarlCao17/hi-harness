@@ -8,16 +8,13 @@ import test from 'node:test';
 import { freezeSuiteScore, scorePublicSuite } from '../harness/public-suite-score.mjs';
 import { hashBytes, jsonBytes } from '../harness/files.mjs';
 
+import * as graders from '../harness/controlled-graders.mjs';
 import { gradeHandoff } from '../cases/webhook-grader.mjs';
 import { grade } from '../cases/agent-visibility-grader.mjs';
-import { collectTurn, nativeExecReads, readCommand } from '../cases/agent-visibility-script.mjs';
+import { collectTurn, nativeExecReads, readCommand } from '../harness/native-evidence.mjs';
 import { runPermissionGate } from '../harness/native-permission-gate.mjs';
 import { decisionArgs, defaultEvalModel, resolveEvalModel } from '../harness/product-runtime.mjs';
-import {
-  freezeControlled,
-  judgeControlledEvidence,
-  runControlled,
-} from '../harness/controlled.mjs';
+import { freezeControlled, runControlled } from '../harness/controlled.mjs';
 
 const nativeOutput = (exit, body) =>
   `Chunk ID: 0e8fdc\nWall time: 0.0000 seconds\nProcess exited with code ${exit}\nOriginal token count: 12\nOutput:\n${body}`;
@@ -58,12 +55,25 @@ test('controlled suite preserves unknown, skips zero passes, and requires named 
     id: 'PUBLIC-NTF-02',
     variantId: 'fixture',
     status: 'pass',
-    checks: [{ id: 'timely', status: 'pass' }],
     observedThrough: 10,
-    window: { sealAt: 9 },
-    reviews: [{}],
-    outputs: [{}],
+    window: { t0: 0, deadlineAt: 8, sealAt: 9 },
+    history: { items: [] },
     receiver: [],
+    reviews: [{ prompt: 'source hello' }],
+    source: { messageId: 'source', text: 'hello' },
+    outputs: [
+      {
+        status: 'suppressed',
+        deliveries: [],
+        requestId: 'r',
+        candidate: { content: { text: 'hello' } },
+      },
+    ],
+    submissions: [
+      { result: { output: { requestId: 'r' } }, input: { content: { text: 'hello' } } },
+    ],
+    idle: true,
+    scheduled: [],
   };
   for (const [name, body, evidence] of [
     ['pass', '', positive],
@@ -78,17 +88,7 @@ test('controlled suite preserves unknown, skips zero passes, and requires named 
     [
       'fail',
       'assert.fail("Observed product violation")',
-      {
-        id: 'PUBLIC-NTF-02',
-        variantId: 'fixture',
-        status: 'fail',
-        checks: [{ id: 'timely', status: 'fail' }],
-        observedThrough: 10,
-        window: { sealAt: 9 },
-        reviews: [{}],
-        outputs: [{}],
-        receiver: [],
-      },
+      { ...positive, status: 'fail', outputs: [{ ...positive.outputs[0], status: 'written' }] },
     ],
   ]) {
     const file = name + '.mjs';
@@ -104,9 +104,16 @@ test(${JSON.stringify(name)}, { skip: ${name === 'skipped'} }, () => {
 });
 `,
     );
-    tests.push({ file, name, evidence: ['PUBLIC-NTF-02-fixture.json'] });
+    tests.push({
+      id: 'fixture',
+      file,
+      name,
+      input: { review: 'suppress' },
+      expected: { status: 'suppressed', desktop: 0, main: 0 },
+      evidence: ['PUBLIC-NTF-02-fixture.json'],
+    });
   }
-  const definition = { id: 'PUBLIC-NTF-02', tests };
+  const definition = { id: 'PUBLIC-NTF-02', grader: 'notification', tests };
   const frozen = await freezeControlled(root, definition);
   const result = await runControlled(root, root, join(root, 'out'), definition, frozen, 1);
   assert.deepEqual(
@@ -145,13 +152,14 @@ test('native report loss or contradiction leaves all planned Cases in the summar
     `import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import {readNativeDefinition} from './catalog.mjs';
 const args = process.argv.slice(2);
 const option = (key) => args[args.indexOf('--' + key) + 1];
 const read = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const write = (path, value) => writeFile(path, JSON.stringify(value, null, 2) + '\\n');
 const out = option('out');
 if (args[0] === 'plan') {
-  const cases = await Promise.all(args.flatMap((key, i) => key === '--case' ? [read(args[i + 1])] : []));
+  const cases = await Promise.all(args.flatMap((key, i) => key === '--case' ? [readNativeDefinition(args[i + 1])] : []));
   await write(out, { caseDefinitions: Object.fromEntries(cases.map(c => [c.id + '@' + c.revision, c])) });
 } else {
   const { mode } = await read(join(option('setup'), 'build.json'));
@@ -349,10 +357,11 @@ test('Suite records a confirmed permission denial violation when the live model 
     join(root, 'evals/harness/eval.mjs'),
     `
     import { readFile, writeFile } from 'node:fs/promises';
-    const args = process.argv.slice(2);
+    import {readNativeDefinition} from './catalog.mjs';
+const args = process.argv.slice(2);
     if (args[0] !== 'plan') process.exit(1);
     const option = key => args[args.indexOf('--' + key) + 1];
-    const c = JSON.parse(await readFile(option('case'), 'utf8'));
+    const c = await readNativeDefinition(option('case'));
     await writeFile(option('out'), JSON.stringify({ caseDefinitions: { [c.id + '@' + c.revision]: c } }));
   `,
   );
@@ -531,7 +540,10 @@ test('handoff requires a paired Task edit and a causal in-window Runtime deliver
     assert.equal(assess(changed), 'fail');
   }
   const definition = JSON.parse(
-    await readFile(new URL('../cases/PUBLIC-HANDOFF-01.json', import.meta.url), 'utf8'),
+    await readFile(
+      new URL('../cases/handoff/PUBLIC-HANDOFF-01/case.json', import.meta.url),
+      'utf8',
+    ),
   );
   assert.equal(definition.revision, 6);
   const { deadlineAfterReceiptMs, sealAfterReceiptMs } = definition.window;
@@ -584,7 +596,7 @@ test('Goal Scope product verdict can be recomputed from joined raw Decision reco
       },
     })),
   };
-  const judge = (v) => judgeControlledEvidence(id, id + '.json', JSON.parse(JSON.stringify(v)));
+  const judge = (v) => graders.scope({ value: JSON.parse(JSON.stringify(v)) });
   assert.equal(judge(value), 'pass');
   const missingRule = structuredClone(value);
   missingRule.observations[0].question.instructions = '';
@@ -626,7 +638,7 @@ test(${JSON.stringify(name)}, () => writeFileSync(
     );
     tests.push({ file, name, evidence: [id + '.json'] });
   }
-  const definition = { id, tests };
+  const definition = { id, grader: 'scope', tests };
   const frozen = await freezeControlled(root, definition);
   const result = await runControlled(root, root, join(root, 'out'), definition, frozen, 1);
   assert.deepEqual(
@@ -636,7 +648,6 @@ test(${JSON.stringify(name)}, () => writeFileSync(
 });
 
 test('RUN-02 classifies the joined logout, Run and usage observations', () => {
-  const id = 'PUBLIC-RUN-02';
   const usage = (runId, inputTokens) => ({
     id: 'run:' + runId,
     usage: { inputTokens, outputTokens: 1 },
@@ -660,7 +671,11 @@ test('RUN-02 classifies the joined logout, Run and usage observations', () => {
   const failed = structuredClone(value);
   failed.after.a.status = 'running';
   failed.after.aUsage = usage('a', 21);
-  const judge = (v) => judgeControlledEvidence(id, id + '.json', v);
+  const judge = (v) =>
+    graders.logout({
+      value: v,
+      expected: { initialTokens: 11, controlTokens: 22, settleMs: 2500 },
+    });
   assert.equal(judge(value), 'pass');
   assert.equal(judge(failed), 'fail');
   failed.after.aUsage.id = 'run:b';
@@ -723,8 +738,24 @@ test('offline Suite rejects changed top-level verdicts and missing named TAP', a
     nativePlans: [],
     definitions: [
       {
-        definition: { id, revision: 1 },
-        tests: [{ name: 'run verification', evidence: [id + '.json'] }],
+        definition: { id, revision: 1, grader: 'fields' },
+        tests: [
+          {
+            name: 'run verification',
+            required: [
+              'active',
+              'valid',
+              'failed',
+              'selection',
+              'launch',
+              'rejectedRun',
+              'observations',
+              'recovered',
+              'wire',
+            ],
+            evidence: [id + '.json'],
+          },
+        ],
       },
     ],
   };
@@ -746,7 +777,7 @@ test('offline Suite rejects changed top-level verdicts and missing named TAP', a
     ].map((k) => [k, { captured: true }]),
   );
   const emptyValues = Object.fromEntries(Object.keys(payload).map((key) => [key, null]));
-  assert.equal(judgeControlledEvidence(id, id + '.json', emptyValues), 'unknown');
+  assert.equal(graders.fields({ value: emptyValues, required: Object.keys(payload) }), 'unknown');
   await write(join(id, folder, id + '.json'), payload);
   const named = {
     name: 'run verification',
@@ -793,6 +824,11 @@ test('offline Suite rejects changed top-level verdicts and missing named TAP', a
 
 test('controlled Goal confirmation distinguishes the preauthorized and later-reply branches', () => {
   const id = 'PUBLIC-GOAL-CONFIRMATION-01';
+  const judgeControlledEvidence = (caseId, file, value) =>
+    graders.confirmation({
+      value,
+      expected: { requiresReply: file.endsWith('-reply.json'), approval: 'DEMO-APPROVED-403' },
+    });
   const row = { runId: 'initial', taskId: 'task', approval: 'DEMO-APPROVED-403' };
   const proof = {
     taskId: 'task',
@@ -853,6 +889,7 @@ test('eval model defaults to gpt-6.2-sol and records --model or HH_EVAL_MODEL ov
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import {readNativeDefinition} from './catalog.mjs';
 const args = process.argv.slice(2);
 const option = (key) => {
   const index = args.indexOf('--' + key);
@@ -866,7 +903,7 @@ if (args[0] === 'plan') {
   const setupBuild = await read(join(option('setup'), 'build.json'));
   const model = option('model') ?? process.env.HH_EVAL_MODEL ?? setupBuild.decisionModelId;
   const cases = await Promise.all(
-    args.flatMap((key, i) => (key === '--case' ? [read(args[i + 1])] : [])),
+    args.flatMap((key, i) => (key === '--case' ? [readNativeDefinition(args[i + 1])] : [])),
   );
   await writeFile(
     out,

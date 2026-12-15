@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-GOAL-CONFIRMATION-01",
+  "revision": 1,
+  "suites": ["goal", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "confirmation",
+  "description": "Confirm the original Task only once, or continue that Task directly when approval is already supplied."
+}

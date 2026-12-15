@@ -1,0 +1,7 @@
+[
+  {
+    "id": "default",
+    "file": "evals/controlled/run-schedule-recovery.test.mjs",
+    "name": "PUBLIC-RUN-01: restore the partially registered plans once and preserve pause and deletion"
+  }
+]

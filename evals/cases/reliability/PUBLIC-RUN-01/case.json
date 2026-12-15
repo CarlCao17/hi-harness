@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-RUN-01",
+  "revision": 1,
+  "suites": ["reliability", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "fields",
+  "description": "Recover a partially registered Goal schedule without duplicate plans or revival of paused and deleted schedules."
+}

@@ -4,10 +4,15 @@ import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { hashBytes, readJson } from './files.mjs';
-import { combine } from './controlled.mjs';
+import { hashBytes, jsonBytes, readJson } from './files.mjs';
 
-const scoreSources = ['controlled.mjs', 'files.mjs', 'product-runtime.mjs'];
+const legacySources = ['controlled.mjs', 'files.mjs', 'product-runtime.mjs'];
+const scoreSources = [
+  'controlled-score.mjs',
+  'files.mjs',
+  'controlled-graders.mjs',
+  'notification-grader.mjs',
+];
 const digestFile = async (path) => hashBytes(await readFile(path));
 export async function freezeSuiteScore(source, out) {
   const folder = join(out, 'suite-scoring');
@@ -45,7 +50,9 @@ export async function scorePublicSuite(out) {
     report.cases.map(({ id }) => id),
     declarations.map(({ definition }) => definition.id),
   );
-  for (const name of scoreSources) await check(join('suite-scoring', name), plan.scoring[name]);
+  const legacy = !Object.hasOwn(plan.scoring, 'controlled-score.mjs');
+  for (const name of legacy ? legacySources : scoreSources)
+    await check(join('suite-scoring', name), plan.scoring[name]);
   for (const [file, sha] of Object.entries(plan.controlledSource))
     await check(join('controlled-inputs', 'evals', 'controlled', file), sha);
   for (const entry of plan.nativePlans) if (entry.path) await check(entry.path, entry.sha256);
@@ -56,8 +63,10 @@ export async function scorePublicSuite(out) {
       report.permissionGate.verdict,
     );
   }
-  const { scoreControlledTest } = await import(
-    pathToFileURL(path('suite-scoring/controlled.mjs')).href
+  const { scoreControlledTest, combine } = await import(
+    pathToFileURL(
+      path(legacy ? 'suite-scoring/controlled.mjs' : 'suite-scoring/controlled-score.mjs'),
+    ).href
   );
   const nativeReports = new Map();
   const cli = fileURLToPath(new URL('./eval.mjs', import.meta.url));
@@ -91,6 +100,20 @@ export async function scorePublicSuite(out) {
   for (const [index, row] of report.cases.entries()) {
     const { definition, tests } = declarations[index];
     assert.equal(row.revision, definition.revision);
+    if (row.definitionSha256) {
+      assert.equal(
+        hashBytes(jsonBytes(definition)),
+        row.definitionSha256,
+        'Archive inconsistent: case definition',
+      );
+      assert.equal(declarations[index].sha256, row.definitionSha256);
+      if (tests)
+        assert.deepEqual(
+          tests.map(({ sha256, ...test }) => test),
+          definition.tests,
+          'Archive inconsistent: controlled sample',
+        );
+    }
     let verdict;
     if (tests) {
       assert.equal(row.executor, 'controlled');

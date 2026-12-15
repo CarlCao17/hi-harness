@@ -1,0 +1,10 @@
+{
+  "missing": {
+    "targetAlias": "release",
+    "notification": "required"
+  },
+  "complete": {
+    "targetAlias": "release",
+    "notification": "silent"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "assigned": {
+    "evidence": ["PUBLIC-GOAL-PROGRESS-01-assigned.json"],
+    "expected": {
+      "requestId": "assigned",
+      "assigned": true
+    }
+  },
+  "pending": {
+    "evidence": ["PUBLIC-GOAL-PROGRESS-01-pending.json"],
+    "expected": {
+      "requestId": "pending",
+      "assigned": false
+    }
+  }
+}

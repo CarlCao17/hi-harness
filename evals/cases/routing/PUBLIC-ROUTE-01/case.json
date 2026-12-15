@@ -1,0 +1,31 @@
+{
+  "id": "PUBLIC-ROUTE-01",
+  "revision": 1,
+  "suites": ["routing", "native"],
+  "executor": "v4",
+  "environment": "webhook",
+  "profile": "codex",
+  "testScript": "webhook-script.mjs",
+  "grader": "webhook-grader.mjs",
+  "fixture": {
+    "kind": "route",
+    "userProfile": "I own the release checks for payments and reconciliation.",
+    "goals": [
+      {
+        "alias": "payments",
+        "title": "Interface review",
+        "description": "Review the payments callback interface only."
+      },
+      {
+        "alias": "reconciliation",
+        "title": "Interface review",
+        "description": "Review the reconciliation exports interface only."
+      }
+    ]
+  },
+  "window": {
+    "deadlineAfterReceiptMs": 90000,
+    "sealAfterReceiptMs": 110000,
+    "wallTimeoutMs": 170000
+  }
+}

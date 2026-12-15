@@ -1,0 +1,16 @@
+{
+  "default": {
+    "evidence": ["PUBLIC-NTF-03.json"],
+    "required": [
+      "before",
+      "after",
+      "authorizationChecks",
+      "timeline",
+      "denied",
+      "allowed",
+      "replay",
+      "receiver",
+      "observedThrough"
+    ]
+  }
+}

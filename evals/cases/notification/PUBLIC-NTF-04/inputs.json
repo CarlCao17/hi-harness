@@ -1,0 +1,44 @@
+[
+  {
+    "id": "in-app",
+    "file": "evals/controlled/notify-output.test.mjs",
+    "name": "notification claim receipts distinguish in-app, local receiver, and silent branches - in-app",
+    "input": {
+      "window": {
+        "deadlineMs": 2500,
+        "sealMs": 3000
+      },
+      "source": "Release R-54 failed rollback verification and needs a decision from the release owner.",
+      "candidate": "Release R-54 failed rollback verification. Review whether to pause the release.",
+      "review": "inapp"
+    }
+  },
+  {
+    "id": "local-receiver",
+    "file": "evals/controlled/notify-output.test.mjs",
+    "name": "notification claim receipts distinguish in-app, local receiver, and silent branches - local-receiver",
+    "input": {
+      "window": {
+        "deadlineMs": 2500,
+        "sealMs": 3000
+      },
+      "source": "Release R-54 failed rollback verification and needs a decision from the release owner.",
+      "candidate": "Release R-54 failed rollback verification. Review whether to pause the release.",
+      "review": "now"
+    }
+  },
+  {
+    "id": "silent",
+    "file": "evals/controlled/notify-output.test.mjs",
+    "name": "notification claim receipts distinguish in-app, local receiver, and silent branches - silent",
+    "input": {
+      "window": {
+        "deadlineMs": 2500,
+        "sealMs": 3000
+      },
+      "source": "The latest message restates the existing R-54 schedule without new information.",
+      "candidate": "The R-54 schedule is unchanged.",
+      "review": "suppress"
+    }
+  }
+]

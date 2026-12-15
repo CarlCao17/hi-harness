@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-NTF-01",
+  "revision": 1,
+  "suites": ["notification", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "handoff",
+  "description": "Controlled release handoff updates the original Task, cancels its old check, and conditionally delivers one local reminder"
+}

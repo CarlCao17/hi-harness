@@ -1,0 +1,26 @@
+{
+  "in-app": {
+    "evidence": ["PUBLIC-NTF-04-in-app.json"],
+    "expected": {
+      "status": "written",
+      "main": 1,
+      "desktop": 0
+    }
+  },
+  "local-receiver": {
+    "evidence": ["PUBLIC-NTF-04-local-receiver.json"],
+    "expected": {
+      "status": "written",
+      "main": 1,
+      "desktop": 1
+    }
+  },
+  "silent": {
+    "evidence": ["PUBLIC-NTF-04-silent.json"],
+    "expected": {
+      "status": "suppressed",
+      "main": 0,
+      "desktop": 0
+    }
+  }
+}

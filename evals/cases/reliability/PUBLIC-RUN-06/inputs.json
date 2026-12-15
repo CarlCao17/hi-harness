@@ -1,0 +1,7 @@
+[
+  {
+    "id": "default",
+    "file": "evals/controlled/run-reliability-host.test.mjs",
+    "name": "PUBLIC-RUN-06: resolve a tool Span to the submitted Turn and independently read its durable Run"
+  }
+]

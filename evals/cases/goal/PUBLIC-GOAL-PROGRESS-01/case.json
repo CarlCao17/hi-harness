@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-GOAL-PROGRESS-01",
+  "revision": 1,
+  "suites": ["goal", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "progress",
+  "description": "Join confirmed progress to its persisted Goal Turn and public Updates readback. An unresolved assignment must remain silent."
+}

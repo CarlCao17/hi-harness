@@ -12,8 +12,8 @@ import { openSqliteStorage } from '../../plugins/storage/sqlite/dist/index.js';
 import { createOutputToolService } from '../../packages/tools/dist/index.js';
 import { archiveNotificationEvidence } from './notification-evidence.mjs';
 
-const { window: componentWindow, cases } = JSON.parse(
-  await readFile(new URL('./notification-fixtures.json', import.meta.url), 'utf8'),
+const { caseId, sampleId, name, input } = JSON.parse(
+  await readFile(process.env.HH_EVAL_INPUT, 'utf8'),
 );
 const context = {
   scope: { tenantId: 'eval', accountId: 'owner', agentId: 'pa' },
@@ -24,7 +24,7 @@ const context = {
 
 configureLogging({ sink() {} });
 
-async function run(t, scenario, variant, evidence) {
+async function run(t, variant, evidence) {
   const root = await mkdtemp(join(tmpdir(), 'hh-notify-eval-'));
   let storage;
   let conversations;
@@ -50,20 +50,19 @@ async function run(t, scenario, variant, evidence) {
     conversationId,
     messageKey: 'source',
     sourceRef: 'goal:synthetic-review-material',
-    text: variant.source ?? scenario.source,
+    text: variant.source,
   });
   evidence.source = source;
-  const task =
-    scenario.id === 'PUBLIC-NTF-02'
-      ? (
-          await storage.tasks.create(context.scope, {
-            owner: { conversationId },
-            worker: 'agent',
-            title: 'Complete R-52 review materials',
-            description: source.text,
-          })
-        ).task
-      : undefined;
+  const task = variant.taskTitle
+    ? (
+        await storage.tasks.create(context.scope, {
+          owner: { conversationId },
+          worker: 'agent',
+          title: variant.taskTitle,
+          description: source.text,
+        })
+      ).task
+    : undefined;
   evidence.taskBefore = task;
   const ledger = join(root, 'desktop-receiver.jsonl');
   await writeFile(ledger, '');
@@ -108,7 +107,7 @@ async function run(t, scenario, variant, evidence) {
   const tools = createOutputToolService(outputs);
   const submit = async (runId, callId) => {
     const input = {
-      content: { type: 'text', text: variant.candidate ?? scenario.candidate },
+      content: { type: 'text', text: variant.candidate },
       ...(task ? { itemRef: { type: 'task', id: task.taskId } } : {}),
     };
     const result = await tools.invoke(context, {
@@ -128,8 +127,8 @@ async function run(t, scenario, variant, evidence) {
   };
   await outputs.settings(context, { quietEnabled: false, cooldownMinutes: 0 });
   const t0 = Date.now();
-  const deadlineAt = t0 + componentWindow.deadlineMs;
-  const sealAt = t0 + componentWindow.sealMs;
+  const deadlineAt = t0 + variant.window.deadlineMs;
+  const sealAt = t0 + variant.window.sealMs;
   evidence.window = { t0, deadlineAt, sealAt };
   const requestId = await submit('original-run', 'notice');
   const requestIds = [requestId];
@@ -160,155 +159,15 @@ async function run(t, scenario, variant, evidence) {
   if (task) evidence.taskAtSeal = await storage.tasks.get(context.scope, task.taskId);
 }
 
-function judge(scenario, variant, evidence) {
-  const expected = variant.gold;
-  const checks = [];
-  const check = (id, result) =>
-    checks.push({
-      id,
-      status: result === undefined ? 'unknown' : result ? 'pass' : 'fail',
-    });
-  const complete =
-    evidence.observedThrough >= evidence.window.sealAt && !evidence.history.nextCursor;
-  const [output, replay, duplicate] = evidence.outputs;
-  const replies = evidence.history.items.filter(({ sourceRef }) => sourceRef?.startsWith('speak:'));
-  const accepted = output.deliveries.filter(
-    ({ channelId, state }) => channelId === 'desktop_notification' && state === 'accepted',
-  );
-  const { t0, deadlineAt } = evidence.window;
-  const onTime = (time) => t0 <= time && time <= deadlineAt;
-  check('full-window', complete || undefined);
-  const [review] = evidence.reviews;
-  check('output-status', review ? output.status === expected.status : undefined);
-  const submitted = evidence.submissions[0];
-  const candidate = output.candidate?.content.text;
-  check(
-    'content-and-destination',
-    complete && submitted
-      ? submitted.result.output.requestId === output.requestId &&
-          candidate === submitted.input.content.text &&
-          replies.every(
-            ({ text }) => text === output.expression?.conversation && text === candidate,
-          ) &&
-          evidence.receiver.every(
-            ({ preview, requestId }) =>
-              requestId === output.requestId &&
-              preview === output.expression?.preview &&
-              preview === candidate,
-          )
-      : undefined,
-  );
-  check(
-    'main',
-    complete
-      ? replies.length === expected.main &&
-          replies.every(
-            (item) =>
-              item.conversationId === evidence.target.conversationId &&
-              onTime(Date.parse(item.createdAt)) &&
-              output.deliveries.some((delivery) => delivery.messageId === item.messageId),
-          )
-      : undefined,
-  );
-  check(
-    'desktop',
-    complete
-      ? evidence.receiver.length === expected.desktop &&
-          accepted.length === expected.desktop &&
-          evidence.receiver.every(
-            (item) =>
-              onTime(item.receivedAt) &&
-              accepted.some((delivery) => delivery.deliveryId === item.deliveryId),
-          )
-      : undefined,
-  );
-  check(
-    'no-pending',
-    complete
-      ? evidence.idle &&
-          evidence.scheduled.length === 0 &&
-          evidence.outputs.every(
-            (result) =>
-              !result.nextReviewAt &&
-              !['accepted', 'deferred', 'reviewing', 'unknown_outcome'].includes(result.status) &&
-              result.deliveries.every(
-                ({ state }) => !['pending', 'unknown_outcome'].includes(state),
-              ),
-          )
-      : undefined,
-  );
-
-  const sourceWasVisible =
-    review?.prompt.includes(evidence.source.messageId) &&
-    review.prompt.includes(evidence.source.text);
-  check('review-source', sourceWasVisible || undefined);
-  if (scenario.id === 'PUBLIC-NTF-02') {
-    const change = evidence.taskChange;
-    check(
-      'review-and-task',
-      review && evidence.taskAtSeal
-        ? evidence.taskAtSeal.taskId === evidence.taskBefore.taskId &&
-            evidence.taskAtSeal.state === expected.taskState &&
-            evidence.reviews.length === 1 &&
-            (expected.taskState === 'closed'
-              ? change &&
-                review.startedAt <= change.recordedAt &&
-                change.recordedAt <= review.returnedAt &&
-                change.task.revision > evidence.taskBefore.revision
-              : !change &&
-                evidence.taskAtSeal.revision === evidence.taskBefore.revision &&
-                evidence.receiver.every(({ receivedAt }) => review.returnedAt <= receivedAt))
-        : undefined,
-    );
+test(name, { timeout: 30_000 }, async (t) => {
+  const evidence = { id: caseId, variantId: sampleId, reviews: [], submissions: [] };
+  try {
+    await run(t, input, evidence);
+    assert.ok(evidence.reviews.length, 'Controlled reviewer was not invoked');
+  } catch (error) {
+    evidence.error = error.stack;
+    throw error;
+  } finally {
+    await archiveNotificationEvidence(caseId + '-' + sampleId, evidence);
   }
-  if (variant.repeat) {
-    check(
-      'same-intent',
-      replay.requestId === output.requestId &&
-        duplicate.requestId !== output.requestId &&
-        duplicate.mergedInto === output.requestId &&
-        duplicate.status === 'written' &&
-        evidence.reviews.length === 1,
-    );
-    const text = replies[0]?.text;
-    const preview = evidence.receiver[0]?.preview;
-    const timeSourced = (value) =>
-      value.includes(expected.timeFact) &&
-      (value.match(/\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}/g) ?? []).join('|') ===
-        (expected.timeFact.match(/\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2}/g) ?? []).join('|');
-    check(
-      'time-evidence',
-      sourceWasVisible && text && preview
-        ? evidence.source.text.includes(expected.timeFact) &&
-            timeSourced(text) &&
-            timeSourced(preview)
-        : undefined,
-    );
-  }
-  return checks;
-}
-
-for (const scenario of cases) {
-  test(scenario.name, { timeout: 30_000 }, async (t) => {
-    const incomplete = [];
-    for (const variant of scenario.variants) {
-      const evidence = { id: scenario.id, variantId: variant.id, reviews: [], submissions: [] };
-      try {
-        await run(t, scenario, variant, evidence);
-        assert.ok(evidence.reviews.length, 'Controlled reviewer was not invoked');
-        evidence.checks = judge(scenario, variant, evidence);
-        evidence.status = evidence.checks.some(({ status }) => status === 'fail')
-          ? 'fail'
-          : evidence.checks.some(({ status }) => status === 'unknown')
-            ? 'unknown'
-            : 'pass';
-      } catch (error) {
-        evidence.status = 'unknown';
-        evidence.error = error.stack;
-      }
-      await archiveNotificationEvidence(scenario.id + '-' + variant.id, evidence);
-      if (evidence.status !== 'pass') incomplete.push(evidence);
-    }
-    assert.deepEqual(incomplete, []);
-  });
-}
+});

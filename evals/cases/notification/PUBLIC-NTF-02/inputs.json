@@ -1,0 +1,33 @@
+[
+  {
+    "id": "blocked",
+    "file": "evals/controlled/notify-output.test.mjs",
+    "name": "notification review rechecks a Task that may be resolved before delivery - blocked",
+    "input": {
+      "window": {
+        "deadlineMs": 2500,
+        "sealMs": 3000
+      },
+      "source": "Review R-52 is missing its approval page.",
+      "candidate": "Review R-52 still needs the approval page before the review.",
+      "taskTitle": "Complete R-52 review materials",
+      "review": "now"
+    }
+  },
+  {
+    "id": "resolved",
+    "file": "evals/controlled/notify-output.test.mjs",
+    "name": "notification review rechecks a Task that may be resolved before delivery - resolved",
+    "input": {
+      "window": {
+        "deadlineMs": 2500,
+        "sealMs": 3000
+      },
+      "source": "Review R-52 is missing its approval page.",
+      "candidate": "Review R-52 still needs the approval page before the review.",
+      "taskTitle": "Complete R-52 review materials",
+      "review": "now",
+      "closeTaskDuringReview": true
+    }
+  }
+]

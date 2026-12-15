@@ -1,0 +1,12 @@
+[
+  {
+    "id": "assigned",
+    "file": "evals/controlled/goal-scope-progress.test.mjs",
+    "name": "public goal updates reflect the assigned ownership case"
+  },
+  {
+    "id": "pending",
+    "file": "evals/controlled/goal-scope-progress.test.mjs",
+    "name": "public goal updates reflect the pending ownership case"
+  }
+]

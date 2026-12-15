@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-NTF-04",
+  "revision": 1,
+  "suites": ["notification", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "notification",
+  "description": "Compare in-app, local desktop receiver, and silent branches under controlled review"
+}

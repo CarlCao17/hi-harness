@@ -1,0 +1,22 @@
+{
+  "id": "PUBLIC-MESSAGE-TRIAGE-01",
+  "revision": 1,
+  "suites": ["routing", "native"],
+  "executor": "v4",
+  "environment": "triage",
+  "profile": "codex",
+  "testScript": "message-triage-script.mjs",
+  "grader": "message-triage-grader.mjs",
+  "fixture": {
+    "goal": {
+      "title": "Release R-42 checklist",
+      "description": "Own and follow up on new assignments or handoff changes for the R-42 release checklist. An unchanged restatement needs no further action. R-99 belongs to another team."
+    },
+    "userProfile": "I own the R-42 release checklist and its handoff."
+  },
+  "window": {
+    "deadlineAfterReceiptMs": 140000,
+    "sealAfterReceiptMs": 150000,
+    "wallTimeoutMs": 200000
+  }
+}

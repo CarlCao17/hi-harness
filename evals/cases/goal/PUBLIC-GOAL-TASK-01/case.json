@@ -1,0 +1,29 @@
+{
+  "id": "PUBLIC-GOAL-TASK-01",
+  "revision": 2,
+  "suites": ["goal", "native"],
+  "executor": "v4",
+  "environment": "goal-task",
+  "profile": "codex",
+  "description": "Create or update the one review Task owned by the requested Goal.",
+  "testScript": "goal-task-script.mjs",
+  "grader": "goal-task-grader.mjs",
+  "fixture": {
+    "goal": {
+      "title": "R-42 review materials",
+      "description": "Maintain exactly one agent-owned review Task for R-42. Create it when absent and edit the original when present. Leave it open. Put the current version on its own line as 'Current materials version: <version>' and write the supplied change reference in the description. Do not notify the main conversation."
+    },
+    "seedTask": {
+      "title": "R-42 review materials",
+      "description": "Current materials version: V6",
+      "worker": "agent",
+      "doneWhen": [],
+      "dependsOn": []
+    }
+  },
+  "window": {
+    "deadlineAfterReceiptMs": 45000,
+    "sealAfterReceiptMs": 60000,
+    "wallTimeoutMs": 95000
+  }
+}

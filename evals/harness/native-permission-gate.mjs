@@ -6,12 +6,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import {
-  collectTurn,
-  nativeExecReads,
-  readCommand,
-  sessionRecords,
-} from '../cases/agent-visibility-script.mjs';
+import { collectTurn, nativeExecReads, readCommand, sessionRecords } from './native-evidence.mjs';
 import { writeJson } from './files.mjs';
 import { trialPermissionConfig, trialPermissionsProfile } from './product-runtime.mjs';
 

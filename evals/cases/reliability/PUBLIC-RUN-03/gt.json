@@ -1,0 +1,16 @@
+{
+  "default": {
+    "evidence": ["PUBLIC-RUN-03.json"],
+    "required": [
+      "active",
+      "valid",
+      "failed",
+      "selection",
+      "launch",
+      "rejectedRun",
+      "observations",
+      "recovered",
+      "wire"
+    ]
+  }
+}

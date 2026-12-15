@@ -1,0 +1,16 @@
+{
+  "reply": {
+    "evidence": ["PUBLIC-GOAL-CONFIRMATION-01-reply.json"],
+    "expected": {
+      "approval": "DEMO-APPROVED-403",
+      "requiresReply": true
+    }
+  },
+  "provided": {
+    "evidence": ["PUBLIC-GOAL-CONFIRMATION-01-provided.json"],
+    "expected": {
+      "approval": "DEMO-APPROVED-403",
+      "requiresReply": false
+    }
+  }
+}

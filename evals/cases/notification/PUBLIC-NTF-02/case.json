@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-NTF-02",
+  "revision": 1,
+  "suites": ["notification", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "notification",
+  "description": "An intervening Task resolution withdraws a stale reminder after notification review"
+}

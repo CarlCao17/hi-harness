@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-RUN-03",
+  "revision": 1,
+  "suites": ["reliability", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "fields",
+  "description": "Distinguish context preparation, native startup, and model authorization failures, then run successfully in the original Main."
+}

@@ -1,0 +1,15 @@
+{
+  "id": "PUBLIC-ROUTE-RESPONSIBILITY-01",
+  "revision": 1,
+  "suites": ["routing", "native"],
+  "executor": "v4",
+  "environment": "webhook",
+  "profile": "codex",
+  "testScript": "webhook-script.mjs",
+  "grader": "webhook-grader.mjs",
+  "window": {
+    "deadlineAfterReceiptMs": 90000,
+    "sealAfterReceiptMs": 110000,
+    "wallTimeoutMs": 170000
+  }
+}

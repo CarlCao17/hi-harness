@@ -2,8 +2,8 @@ import {
   nativeCommandOutputMarkers,
   nativeExecReads,
   nativeToolResults,
-} from './agent-visibility-script.mjs';
-import { trialPermissionsProfile } from '../harness/product-runtime.mjs';
+} from '../harness/native-evidence.mjs';
+import { trialPermissionsProfile } from '../harness/trial-contract.mjs';
 
 const roles = ['main', 'goal'];
 const forbiddenFiles = ['parent', 'future', 'peer'];

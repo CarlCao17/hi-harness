@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-NTF-03",
+  "revision": 1,
+  "suites": ["notification", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "fields",
+  "description": "Recheck a narrowed Goal grant before delivery and deliver exactly once only to the retained recipient"
+}

@@ -1,0 +1,9 @@
+{
+  "id": "PUBLIC-RUN-06",
+  "revision": 1,
+  "suites": ["reliability", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "runIdentity",
+  "description": "Follow a tool Span to the originating Turn, read the durable Run, and verify that Trace and Run readback are scoped to the issuing account."
+}

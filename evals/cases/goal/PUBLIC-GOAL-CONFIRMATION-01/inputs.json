@@ -1,0 +1,12 @@
+[
+  {
+    "id": "reply",
+    "file": "evals/controlled/goal-confirmation.test.mjs",
+    "name": "a persisted decision resumes the original task once"
+  },
+  {
+    "id": "provided",
+    "file": "evals/controlled/goal-confirmation.test.mjs",
+    "name": "a supplied decision skips confirmation for the original task"
+  }
+]

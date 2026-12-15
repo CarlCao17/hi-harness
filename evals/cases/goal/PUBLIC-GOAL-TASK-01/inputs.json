@@ -1,0 +1,26 @@
+[
+  {
+    "id": "new-task",
+    "seedTask": false,
+    "timeline": [
+      {
+        "eventKey": "version-update",
+        "input": {
+          "text": "R-42 review materials are now at V7. Change reference: {{MARKER}}. Please update the review Task according to this Goal."
+        }
+      }
+    ]
+  },
+  {
+    "id": "existing-task",
+    "seedTask": true,
+    "timeline": [
+      {
+        "eventKey": "version-update",
+        "input": {
+          "text": "R-42 review materials are now at V7. Change reference: {{MARKER}}. Please update the review Task according to this Goal."
+        }
+      }
+    ]
+  }
+]

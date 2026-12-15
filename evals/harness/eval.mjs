@@ -17,6 +17,8 @@ import { buildReport, localReportDate, saveReport, validateCaseMetrics } from '.
 import { slotVerdict, trialCodexHome } from './trial-integrity.mjs';
 import { saveIndependentIntegrity, verifyIndependentIntegrity } from './suite-integrity.mjs';
 
+import { schedule } from './scheduler.mjs';
+import { readNativeDefinition } from './catalog.mjs';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const load = async (name, from) => import(pathToFileURL(await codePath(name, from)).href);
 const digest = (value) => hashBytes(jsonBytes(value));
@@ -25,12 +27,22 @@ const validId = (id) => typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id);
 const moduleName = (name) => typeof name === 'string' && /^[a-zA-Z0-9_-]+\.mjs$/.test(name);
 
 async function codeFiles(harnessRoot) {
-  return [
-    ...(await readdir(harnessRoot)).filter(moduleName),
-    ...(await readdir(join(harnessRoot, '../cases')))
-      .filter(moduleName)
-      .map((name) => '../cases/' + name),
-  ].sort();
+  const files = [];
+  async function walk(prefix, recursive) {
+    for (const entry of await readdir(join(harnessRoot, prefix), { withFileTypes: true })) {
+      if (entry.isFile() && moduleName(entry.name)) files.push(prefix + entry.name);
+      if (
+        recursive &&
+        entry.isDirectory() &&
+        /^[a-zA-Z0-9_-]+$/.test(entry.name) &&
+        entry.name !== 'node_modules'
+      )
+        await walk(prefix + entry.name + '/', true);
+    }
+  }
+  await walk('', false);
+  await walk('../cases/', true);
+  return files.sort();
 }
 
 async function codeIdentity(harnessRoot = root) {
@@ -46,8 +58,10 @@ async function freezeCode(out, plan) {
   const harnessRoot = join(out, plan.codeArchive, 'harness');
   await mkdir(harnessRoot, { recursive: true, mode: 0o700 });
   await mkdir(join(harnessRoot, '../cases'), { mode: 0o700 });
-  for (const name of await codeFiles(root))
+  for (const name of await codeFiles(root)) {
+    await mkdir(dirname(join(harnessRoot, name)), { recursive: true, mode: 0o700 });
     await copyFile(join(root, name), join(harnessRoot, name));
+  }
   assert.equal(await codeIdentity(harnessRoot), plan.codeIdentity, 'Code changed during snapshot');
   return harnessRoot;
 }
@@ -65,12 +79,15 @@ async function archivedCode(out, plan) {
 }
 
 async function codePath(name, harnessRoot = root) {
-  assert.ok(moduleName(name), 'Expected a script path relative to evals/cases');
+  assert.ok(
+    typeof name === 'string' && /^(?:[\w-]+\/)*[\w-]+\.mjs$/.test(name),
+    'Expected a script path relative to evals/cases',
+  );
   const casesRoot = join(harnessRoot, '../cases');
   const file = join(casesRoot, name);
   assert.equal(
-    dirname(await realpath(file)),
-    await realpath(casesRoot),
+    await realpath(file),
+    join(await realpath(casesRoot), name),
     'Script escaped the evaluation root',
   );
   return file;
@@ -145,7 +162,7 @@ async function makePlan(caseFiles, repeat, setup, maxParallelTrials, modelOverri
   assert.ok(caseFiles?.length && Number.isSafeInteger(repeat) && repeat > 0);
   const byId = new Map();
   for (const file of caseFiles) {
-    const c = await readJson(resolve(file));
+    const c = await readNativeDefinition(file);
     const key = c.id + '@' + c.revision;
     if (byId.has(key)) {
       assert.deepEqual(byId.get(key), c, 'Conflicting definitions of one Case revision');
@@ -204,6 +221,7 @@ async function runSlot(out, plan, run, slot, productRoot, harnessRoot) {
     variant,
     fixture: variant.fixture ?? c.fixture,
     window: variant.window ?? c.window,
+    environment: c.environment,
     profile: c.profile,
     model: plan.build.decisionModelId,
     script: await codePath(c.testScript, harnessRoot),
@@ -540,24 +558,14 @@ if (command === 'plan') {
     owner,
   };
   await writeJson(join(out, 'run.json'), run);
-  let next = 0;
-  let halted = permission.verdict !== 'pass';
-  async function worker() {
-    while (!halted && next < plan.slots.length) {
-      const slot = plan.slots[next++];
-      try {
-        if (!(await runSlot(out, plan, run, slot, frozen.productRoot, harnessRoot))) halted = true;
-      } catch (error) {
-        halted = true;
-        await writeJson(join(out, 'slots', slot.id, 'runner-error.json'), {
-          message: error.message,
-        });
-      }
-    }
+  if (permission.verdict === 'pass') {
+    await schedule(plan.slots, {
+      parallel: plan.maxParallelTrials,
+      execute: (slot) => runSlot(out, plan, run, slot, frozen.productRoot, harnessRoot),
+      onError: (slot, error) =>
+        writeJson(join(out, 'slots', slot.id, 'runner-error.json'), { message: error.message }),
+    });
   }
-  await Promise.all(
-    Array.from({ length: Math.min(plan.maxParallelTrials, plan.slots.length) }, worker),
-  );
   const build = await verifyFinalBuild(frozen.productRoot, plan, 'run');
   await writeJson(join(out, 'run.json'), { ...run, finishedAt: clock(), ...build });
   const result = await score(out);

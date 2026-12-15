@@ -1,22 +1,5 @@
 import assert from 'node:assert/strict';
-import { goalTaskTools, startHarnessRuntime } from '../harness/product-runtime.mjs';
-
-async function collectPages(read) {
-  const items = [];
-  const seen = new Set();
-  let cursor;
-  let version;
-  do {
-    const page = await read(cursor);
-    if (cursor) assert.equal(page.version, version, 'List changed during pagination');
-    version = page.version;
-    items.push(...page.items);
-    cursor = page.nextCursor;
-    assert.ok(!seen.has(cursor), 'Repeated storage continuation cursor');
-    seen.add(cursor);
-  } while (cursor);
-  return items;
-}
+import { goalTaskTools } from '../harness/trial-contract.mjs';
 
 function taskReceipts(messages) {
   const calls = new Map();
@@ -40,29 +23,15 @@ function taskReceipts(messages) {
   );
 }
 
-export async function prepare(
-  task,
-  fixture,
-  variantId,
-  { environment, trial, archive, defer, productRoot },
-) {
+export async function prepare(task, fixture, variantId, { environment, trial, archive, adapter }) {
   const variant = task.variants.find(({ id }) => id === variantId);
   const { trialId } = trial.admission;
   const { clock } = environment;
   const clientMessageId = 'goal-task-' + trialId;
   const marker = 'CHANGE-' + trialId.slice(0, 8).toUpperCase();
-  const active = await startHarnessRuntime({
-    trialId,
-    environment,
-    productRoot,
-    goalTasks: true,
-    userProfile: '',
-    selectRequest: () => false,
-    calls: [],
-  });
-  defer(active.close);
-  const { chat, context, storage, profileId, request } = active;
-  await request('/v1/background-budget', 'POST', { limit: null, remindersEnabled: false });
+  const { chat, profileId, observe } = adapter;
+  const { storedTasks } = observe;
+  await adapter.disableReminders();
   const { goalId } = await chat.followGoal({ ...fixture.goal, rules: [] });
   const session = await chat.goalConversation(goalId, profileId);
   const { conversationId } = session;
@@ -71,13 +40,6 @@ export async function prepare(
   assert.equal(session.kind, 'codex');
   assert.equal(session.profileId, profileId);
 
-  const storedTasks = () =>
-    collectPages((cursor) =>
-      storage.tasks.listAll(context.scope, {
-        limit: 100,
-        ...(cursor ? { cursor } : {}),
-      }),
-    );
   const seed = variant.seedTask ? await chat.createTask(goalId, fixture.seedTask) : undefined;
   const before = await storedTasks();
   assert.equal(before.length, Number(variant.seedTask));
@@ -108,23 +70,8 @@ export async function prepare(
             return { ...run, taskTools: taskReceipts(messages) };
           }),
       );
-      const work = await storage.transaction(context, async (tx) =>
-        (
-          await collectPages((cursor) =>
-            tx.list('conversation-work', {
-              limit: 100,
-              ...(cursor ? { cursor } : {}),
-            }),
-          )
-        )
-          .map(({ value }) => value)
-          .filter((entry) => entry.clientMessageId === clientMessageId)
-          .map(({ view, clientMessageId: id }) => ({ ...view, clientMessageId: id })),
-      );
-      const [gatewayTasks, tasks] = await Promise.all([
-        collectPages((cursor) => chat.allTasks(cursor)),
-        storedTasks(),
-      ]);
+      const work = await observe.work(clientMessageId);
+      const [gatewayTasks, tasks] = await Promise.all([observe.gatewayTasks(), storedTasks()]);
       await archive('goal-outcome.json', { sealedAt, runs, work, gatewayTasks, tasks });
     },
     async diagnose() {},

@@ -1,0 +1,7 @@
+[
+  {
+    "id": "default",
+    "file": "evals/controlled/goal-scope-progress.test.mjs",
+    "name": "a revised goal rule survives restart, scopes Decision, and completes the original task"
+  }
+]

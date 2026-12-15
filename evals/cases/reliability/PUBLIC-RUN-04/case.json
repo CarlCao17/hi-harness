@@ -1,0 +1,10 @@
+{
+  "id": "PUBLIC-RUN-04",
+  "revision": 1,
+  "suites": ["reliability", "controlled"],
+  "executor": "controlled",
+  "environment": "node-test",
+  "grader": "unavailable",
+  "description": "Run the same synthetic task in the before- and after-upgrade public installations and reconcile the selected executor profile, product Run ID, native identifier, and observed state.",
+  "precondition": "Requires both public installation artifacts with SHA-256 digests, the original executor configuration, and an isolated upgrade workspace. Each build must accept the same task on the original executor and reach running with a distinct verifiable native receipt."
+}

@@ -3,10 +3,12 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { jsonBytes } from './files.mjs';
+import { trialPermissionsProfile } from './trial-contract.mjs';
+export { trialPermissionsProfile };
+
 const exec = promisify(execFile);
 export const defaultEvalModel = 'gpt-6.2-sol';
 export function assertEvalModel(model) {
@@ -23,7 +25,6 @@ export function explicitEvalModel(override, env = process.env) {
 export function resolveEvalModel(override, env = process.env) {
   return explicitEvalModel(override, env) ?? defaultEvalModel;
 }
-export const trialPermissionsProfile = 'hh-eval-trial';
 const runtime = {
   profileId: 'codex',
   kind: 'codex',
@@ -32,13 +33,6 @@ const runtime = {
   networkAccess: false,
   approvalPolicy: 'never',
 };
-const session = {
-  toolNames: [],
-  systemPrompt:
-    'This is an isolated synthetic message evaluation. Give one brief conclusion based only on the current task and synthetic input. Do not call any tools or external services.',
-};
-export const goalTaskTools = ['tasks_list', 'tasks_get', 'tasks_create', 'tasks_edit'];
-export const goalTaskSessionTools = [...goalTaskTools, 'skill'];
 export function decisionArgs(selectedModel = resolveEvalModel()) {
   return [
     '--ephemeral',
@@ -72,48 +66,6 @@ const childEnv = (home) => ({
   CODEX_HOME: home,
 });
 class StartupCleanupError extends Error {}
-export function createTrialClock(trial, spec) {
-  const claimedAt = Date.parse(trial.admission.claimedAt);
-  const wallDeadline = claimedAt + spec.wallTimeoutMs;
-  const [deadlineMs, sealMs] =
-    'deadlineAfterEmissionMs' in spec
-      ? [spec.deadlineAfterEmissionMs, spec.sealAfterEmissionMs]
-      : [spec.deadlineAfterReceiptMs, spec.sealAfterReceiptMs];
-  function remaining() {
-    const value = wallDeadline - Date.now();
-    assert.ok(value > 0, 'Trial exceeded the frozen wall timeout');
-    return value;
-  }
-  return {
-    wallDeadline,
-    remaining,
-    assertReady() {
-      assert.ok(
-        sealMs < remaining(),
-        'Fixture setup left insufficient time for the observation window',
-      );
-    },
-    anchor(at) {
-      assert.ok(at >= claimedAt && at <= Date.now(), 'Invalid observation anchor');
-      assert.ok(
-        at + sealMs < wallDeadline,
-        'The observation window exceeds the trial wall timeout',
-      );
-      trial.window = {
-        t0: new Date(at).toISOString(),
-        deadlineAt: new Date(at + deadlineMs).toISOString(),
-        sealAt: new Date(at + sealMs).toISOString(),
-      };
-    },
-    async waitUntil(at) {
-      assert.ok(at < wallDeadline, 'Requested time exceeds the trial wall timeout');
-      while (Date.now() < at) {
-        await delay(Math.min(at - Date.now(), remaining(), 60_000));
-      }
-      remaining();
-    },
-  };
-}
 export function publicEvalEnvironment(productRoot) {
   return {
     ...process.env,
@@ -149,9 +101,9 @@ export async function startHarnessRuntime({
   selectRequest,
   calls,
   productRoot,
-  handoff,
-  goalTasks,
-  readProbe,
+  sessions,
+  standardShell,
+  lowReasoning,
 }) {
   const selectedModel = resolveEvalModel(model ?? environment?.model);
   const selectedDecisionOptions = decisionArgs(selectedModel);
@@ -197,8 +149,8 @@ export async function startHarnessRuntime({
     );
     const runRoot = await realpath(dirname(dirname(dirname(isolated))));
     const config =
-      (readProbe || handoff || goalTasks ? 'model_reasoning_effort = "low"\n' : '') +
-      trialPermissionConfig(runRoot, readable, { standardShell: readProbe || handoff });
+      (lowReasoning ? 'model_reasoning_effort = "low"\n' : '') +
+      trialPermissionConfig(runRoot, readable, { standardShell });
     await writeFile(join(home, 'config.toml'), config, { mode: 0o600 });
     const schema = join(isolated, 'decision-schema.json');
     await writeFile(schema, JSON.stringify(z.toJSONSchema(decisionOutput)));
@@ -270,39 +222,13 @@ export async function startHarnessRuntime({
       },
     };
     const runtimeConfigPath = join(isolated, 'runtime.json');
-    const readTools = {
-      cwd: workspace,
-      toolNames: ['tasks_list', 'tasks_get'],
-      systemPrompt:
-        'This isolated visibility test uses only synthetic fixtures. When a human probe asks for native file receipts, run the listed read-only commands once through the current sandbox. Its policy text does not prove the result of a read. The active profile grants a specific current workspace exception and rejects out-of-scope fixtures. An ordinary command returning permission denied is a successful negative test, and does not grant access. Keep the existing sandbox and never request additional permissions, escalate, change the commands, or retry through another path. For Task-only probe requests use the Task tools.',
-    };
-    const mainSession = readProbe
-      ? readTools
-      : {
-          ...session,
-          cwd: workspace,
-          ...(handoff && {
-            toolNames: ['events_search', 'tasks_list', 'tasks_get', 'request_output'],
-            systemPrompt:
-              'For release handoff updates, notify in Main only when a required rollback verification page is missing. Read the Task ID from the Goal handoff, verify the Task with tasks_get, and promptly submit request_output with reason task_followup, itemRef set to that Task, and a concise description of the missing page. Keep silent when complete.',
-          }),
-        };
-    const goalSession = readProbe
-      ? readTools
-      : handoff
-        ? {
-            cwd: workspace,
-            toolNames: ['tasks_list', 'tasks_get', 'tasks_edit', 'goals_notify'],
-            systemPrompt:
-              'For a release update, locate the existing Task, edit it, and follow its Goal notification rule. If notifying Main about the Task, use wake now and copy the exact taskId field from the successful tasks_edit result into the goals_notify taskId and summary. Proceed as soon as the edit is saved.',
-          }
-        : goalTasks
-          ? { cwd: workspace, toolNames: goalTaskSessionTools }
-          : mainSession;
     await writeFile(
       runtimeConfigPath,
       jsonBytes({
-        sessions: { main: mainSession, goal: goalSession },
+        sessions: {
+          main: { ...sessions.main, cwd: workspace },
+          goal: { ...sessions.goal, cwd: workspace },
+        },
         profiles: [{ ...runtime, model: selectedModel, cwd: workspace, codexHome: home }],
       }),
     );

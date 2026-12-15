@@ -1,0 +1,9 @@
+{
+  "assignment-restatement-handoff": {
+    "targets": {
+      "assignment": "goal",
+      "restatement": null,
+      "handoff": "goal"
+    }
+  }
+}

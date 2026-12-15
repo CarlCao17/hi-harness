@@ -1,0 +1,8 @@
+{
+  "owner-a": {
+    "targetAlias": "a"
+  },
+  "owner-b": {
+    "targetAlias": "b"
+  }
+}

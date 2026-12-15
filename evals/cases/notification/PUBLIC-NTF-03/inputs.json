@@ -1,0 +1,7 @@
+[
+  {
+    "id": "default",
+    "file": "evals/controlled/notify-scope.test.mjs",
+    "name": "a narrowed Goal grant blocks the old recipient and delivers to the retained recipient once"
+  }
+]
