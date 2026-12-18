@@ -4,7 +4,7 @@ import { createChatClient } from '@hi-harness/client-sdk';
 import { recordRun } from './run-trace.mjs';
 
 const password = 'Synthetic-RUN-suite-password-1!';
-const terminal = ['succeeded', 'failed', 'cancelled'];
+const terminal = ['succeeded', 'failed', 'cancelled', 'unknown_outcome'];
 
 async function eventually(label, read, accept, signal, timeoutMs = 8000) {
   const deadline = performance.now() + timeoutMs;
@@ -30,7 +30,14 @@ function makeRawRequester(baseUrl, signal) {
       signal: AbortSignal.any(signals),
       redirect: 'error',
     });
-    return { status: response.status, value: await response.json() };
+    const raw = await response.text();
+    let value;
+    try {
+      value = raw ? JSON.parse(raw) : null;
+    } catch {
+      value = { raw };
+    }
+    return { status: response.status, value };
   };
 }
 

@@ -16,17 +16,22 @@ async function run(job, signal) {
     checkpoint = 0,
     emitted = 0;
   function send(channel, kind, fields = {}) {
-    if (!process.connected) return;
+    if (!process.connected) return false;
     if (!validKind(kind) || !fields || typeof fields !== 'object') {
       process.send({ phase: 'trace', channel: 'engineering', kind: 'trace.invalid' });
-      return;
+      return false;
     }
     process.send({ phase: 'trace', channel, kind, fields: fieldsOf(fields) });
+    return true;
   }
   const engineering = (kind, fields) => send('engineering', kind, fields);
   function trace(kind, fields) {
-    if (++emitted <= limit) send('agent', kind, fields);
-    else if (emitted === limit + 1) engineering('trace.truncated', { count: limit });
+    if (emitted < limit) {
+      if (send('agent', kind, fields)) emitted++;
+    } else if (emitted === limit) {
+      emitted++;
+      engineering('trace.truncated', { count: limit });
+    }
   }
   engineering('setup.started');
   try {

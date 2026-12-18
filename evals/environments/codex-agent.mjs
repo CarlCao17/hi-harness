@@ -176,8 +176,9 @@ async function bootInstance(instanceRoot, deniedRoot, spec, options) {
     await writeFile(join(codexHome, 'config.toml'), toml, { mode: 0o600 });
     profileId = 'codex';
     runtimeConfigPath = join(instanceRoot, 'runtime.json');
+    const escapedWorkspace = JSON.stringify(workspace).slice(1, -1);
     const sessions = spec.sessions
-      ? JSON.parse(JSON.stringify(spec.sessions).replaceAll('{{WORKSPACE}}', workspace))
+      ? JSON.parse(JSON.stringify(spec.sessions).replaceAll('{{WORKSPACE}}', escapedWorkspace))
       : undefined;
     await writeFile(
       runtimeConfigPath,
@@ -204,80 +205,85 @@ async function bootInstance(instanceRoot, deniedRoot, spec, options) {
     );
   }
 
-  let ingestionConfigPath;
-  let decision;
-  if (spec.ingestion) {
-    let decisionEndpoint = options.jevUrl;
-    if (!options.decisionConfigPath && !decisionEndpoint && codexHome) {
-      const bridge = await startLocalCodexDecisionBridge({
-        workspace,
-        codexHome,
-        model: options.model,
-      });
-      closers.push(bridge.close);
-      decisionEndpoint = bridge.endpoint;
-    }
-    let snapshotPath;
-    if (typeof spec.userProfile === 'string') {
-      snapshotPath = join(instanceRoot, 'decision-snapshot.json');
+  try {
+    let ingestionConfigPath;
+    let decision;
+    if (spec.ingestion) {
+      let decisionEndpoint = options.jevUrl;
+      if (!options.decisionConfigPath && !decisionEndpoint && codexHome) {
+        const bridge = await startLocalCodexDecisionBridge({
+          workspace,
+          codexHome,
+          model: options.model,
+        });
+        closers.push(bridge.close);
+        decisionEndpoint = bridge.endpoint;
+      }
+      let snapshotPath;
+      if (typeof spec.userProfile === 'string') {
+        snapshotPath = join(instanceRoot, 'decision-snapshot.json');
+        await writeFile(
+          snapshotPath,
+          JSON.stringify({
+            routing_rules: [],
+            subscriptions: { subscribed: [], available: [] },
+            user_profile: spec.userProfile,
+          }),
+          { mode: 0o600 },
+        );
+      }
+      ingestionConfigPath = join(instanceRoot, 'ingestion.json');
       await writeFile(
-        snapshotPath,
+        ingestionConfigPath,
         JSON.stringify({
-          routing_rules: [],
-          subscriptions: { subscribed: [], available: [] },
-          user_profile: spec.userProfile,
+          webhook: {},
+          ...(options.decisionConfigPath && { decisionConfig: options.decisionConfigPath }),
+          ...(snapshotPath && { decisionSnapshot: snapshotPath }),
         }),
         { mode: 0o600 },
       );
-    }
-    ingestionConfigPath = join(instanceRoot, 'ingestion.json');
-    await writeFile(
-      ingestionConfigPath,
-      JSON.stringify({
-        webhook: {},
-        ...(options.decisionConfigPath && { decisionConfig: options.decisionConfigPath }),
-        ...(snapshotPath && { decisionSnapshot: snapshotPath }),
-      }),
-      { mode: 0o600 },
-    );
-    if (!options.decisionConfigPath && decisionEndpoint) {
-      decision = { enabled: true, provider: 'jev', endpoint: decisionEndpoint };
-    }
-  }
-
-  const config = readConfig(
-    { HH_API_TOKEN: token, HH_PORT: '0' },
-    {
-      version: 1,
-      logLevel: 'silent',
-      pluginCatalog: catalogPath,
-      runtimeConfigPath,
-      ...(ingestionConfigPath && { ingestionConfigPath }),
-      ...(decision && { decision }),
-      memory: spec.memory ?? { enabled: false },
-      selfCheck: { enabled: false },
-      storage: { dataRoot },
-      agent: { config: { workspaceRoot: workspace } },
-    },
-    { cwd: workspace },
-  );
-  const service = await startRuntimeService(config);
-  assert.ok(service.url, 'Runtime service must expose a local Gateway URL');
-  return {
-    url: service.url,
-    token,
-    profileId,
-    workspace,
-    codexHome,
-    permissionsProfile: codexHome ? trialPermissionsProfile : null,
-    async close() {
-      try {
-        await service.stop();
-      } finally {
-        await Promise.allSettled(closers.map((fn) => fn()));
+      if (!options.decisionConfigPath && decisionEndpoint) {
+        decision = { enabled: true, provider: 'jev', endpoint: decisionEndpoint };
       }
-    },
-  };
+    }
+
+    const config = readConfig(
+      { HH_API_TOKEN: token, HH_PORT: '0' },
+      {
+        version: 1,
+        logLevel: 'silent',
+        pluginCatalog: catalogPath,
+        runtimeConfigPath,
+        ...(ingestionConfigPath && { ingestionConfigPath }),
+        ...(decision && { decision }),
+        memory: spec.memory ?? { enabled: false },
+        selfCheck: { enabled: false },
+        storage: { dataRoot },
+        agent: { config: { workspaceRoot: workspace } },
+      },
+      { cwd: workspace },
+    );
+    const service = await startRuntimeService(config);
+    assert.ok(service.url, 'Runtime service must expose a local Gateway URL');
+    return {
+      url: service.url,
+      token,
+      profileId,
+      workspace,
+      codexHome,
+      permissionsProfile: codexHome ? trialPermissionsProfile : null,
+      async close() {
+        try {
+          await service.stop();
+        } finally {
+          await Promise.allSettled(closers.map((fn) => fn()));
+        }
+      },
+    };
+  } catch (error) {
+    await Promise.allSettled(closers.map((fn) => fn()));
+    throw error;
+  }
 }
 
 export async function open(spec, { directory, signal, engineering }) {

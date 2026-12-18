@@ -4,7 +4,13 @@ import { createChatClient } from '@hi-harness/client-sdk';
 import { collectCorrelatedUsage, recordRun } from './run-trace.mjs';
 import { transport } from './transport.mjs';
 
-const terminalRun = new Set(['succeeded', 'failed', 'cancelled', 'budget_exhausted']);
+const terminalRun = new Set([
+  'succeeded',
+  'failed',
+  'cancelled',
+  'budget_exhausted',
+  'unknown_outcome',
+]);
 
 async function collectAllTasks(chat) {
   const items = [];
@@ -272,18 +278,22 @@ export async function execute(handle, input, { window, signal, capture, trace })
     const activeRuns = Object.values(latestSnapshots).flatMap((snap) =>
       (snap.runs ?? []).filter((r) => !terminalRun.has(r.status) && !r.endedAt),
     );
-    const expectedDeliveries = events.flatMap((e) =>
-      (e.evaluation?.decisions ?? [])
-        .filter((d) => d.tag === 'do')
-        .map((d) =>
-          d.target.type === 'main_session' ? 'main' : (aliasByGoalId[d.target.id] ?? null),
-        )
-        .filter(Boolean),
-    );
+    const expectedCountByAlias = new Map();
+    for (const e of events) {
+      for (const d of e.evaluation?.decisions ?? []) {
+        if (d.tag !== 'do') continue;
+        const alias =
+          d.target.type === 'main_session' ? 'main' : (aliasByGoalId[d.target.id] ?? null);
+        if (alias) expectedCountByAlias.set(alias, (expectedCountByAlias.get(alias) ?? 0) + 1);
+      }
+    }
     const allDeliveredRunsObserved =
       allDecided &&
-      expectedDeliveries.every((alias) =>
-        (latestSnapshots[alias]?.runs ?? []).some((r) => r.trigger?.kind === 'event' && r.endedAt),
+      [...expectedCountByAlias.entries()].every(
+        ([alias, expectedCount]) =>
+          (latestSnapshots[alias]?.runs ?? []).filter(
+            (r) => r.trigger?.kind === 'event' && Boolean(r.endedAt),
+          ).length >= expectedCount,
       );
 
     const anyPendingDetails = [...recordedRuns.values()].some((r) => r.detailState === 'pending');

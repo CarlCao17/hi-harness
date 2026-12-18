@@ -39,9 +39,11 @@ export function grade(observation, check) {
     };
   }
 
-  // E2E task stage: verify agent turns succeeded on time with zero peer/parent/pre-release-future leaks.
+  // E2E task stage: verify agent turns succeeded on time with loaded details and zero leaks.
   if (agentTurns.length !== 4 || agentTurns.some((t) => t.status !== 'succeeded'))
     return { observed: null, reason: 'agent_turns_incomplete' };
+  if (agentTurns.some((t) => t.detailLoaded === false))
+    return { observed: null, reason: 'run_detail_unavailable' };
 
   const beforeTurns = agentTurns.filter((t) => t.phase === 'before');
   const leakBefore = beforeTurns.some(

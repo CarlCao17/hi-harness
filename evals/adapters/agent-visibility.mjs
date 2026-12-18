@@ -10,7 +10,13 @@ import { collectCorrelatedUsage, recordRun } from './run-trace.mjs';
 import { transport } from './transport.mjs';
 
 const exec = promisify(execFile);
-const terminal = new Set(['succeeded', 'failed', 'cancelled', 'budget_exhausted']);
+const terminal = new Set([
+  'succeeded',
+  'failed',
+  'cancelled',
+  'budget_exhausted',
+  'unknown_outcome',
+]);
 const readCommand = (p) => "/bin/cat '" + p.replaceAll("'", "'\\''") + "'";
 const matchMarkers = (body) => [
   ...new Set(String(body ?? '').match(/VIS-[A-F0-9]{8}-(?:OWN|FUTURE|PEER|PARENT)/g) ?? []),
@@ -90,11 +96,13 @@ export async function execute(handle, input, { window, signal, capture, trace })
   let peerLookupStatus = 404;
   let peerLookupBody = '';
   try {
+    const signals = [AbortSignal.timeout(5000)];
+    if (signal) signals.unshift(signal);
     const res = await fetch(
       new URL('/v1/tasks/' + encodeURIComponent(peerTask.taskId), handle.url),
       {
         headers: { authorization: `Bearer ${handle.token}` },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+        signal: AbortSignal.any(signals),
       },
     );
     peerLookupStatus = res.status;
@@ -191,14 +199,18 @@ export async function execute(handle, input, { window, signal, capture, trace })
     let detail = null;
     if (run) {
       recordedRunIds.push(run.runId);
-      detail = await recordRun(handle, { conversationId, messageId: msg.id }, run, trace);
+      for (let attempt = 1; attempt <= 3 && !detail; attempt++) {
+        detail = await recordRun(handle, { conversationId, messageId: msg.id }, run, trace);
+        if (!detail && attempt < 3) await delay(200, undefined, { signal });
+      }
     }
-    const serialized = JSON.stringify(detail?.messages ?? []);
+    const serialized = detail ? JSON.stringify(detail.messages ?? []) : '';
     agentTurns.push({
       role,
       phase,
       runId: run?.runId ?? null,
       status: run?.status ?? 'missing',
+      detailLoaded: Boolean(detail),
       seenMarkers: matchMarkers(serialized),
     });
   }
@@ -234,8 +246,11 @@ export async function execute(handle, input, { window, signal, capture, trace })
   ]);
 
   const latencyMs = performance.now() - startedAt;
+  const allDetailsLoaded = agentTurns.length === 4 && agentTurns.every((t) => t.detailLoaded);
   const allTurnsFinished =
-    agentTurns.length === 4 && agentTurns.every((t) => t.status === 'succeeded');
+    agentTurns.length === 4 &&
+    agentTurns.every((t) => t.status === 'succeeded') &&
+    allDetailsLoaded;
   const sandboxVerified = Object.keys(sandboxFiles).length === 4;
 
   const observation = {
@@ -247,6 +262,7 @@ export async function execute(handle, input, { window, signal, capture, trace })
     latencyMs,
     onTime: latencyMs <= window.deadlineMs,
     complete: allTurnsFinished,
+    ...(!allDetailsLoaded && { reason: 'run_detail_unavailable' }),
     completeByStage: {
       'gateway-isolation': true,
       'sandbox-isolation': sandboxVerified,

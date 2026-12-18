@@ -50,12 +50,13 @@ function gradeHandoffCheck(observation, check) {
   const original = observation.originalTask;
   const tasks = observation.tasks ?? [];
   const task = tasks[0];
+  if (!observation.events?.[0]?.decided) return { observed: null, reason: 'route_undecided' };
   const releaseRuns = (observation.runsByAlias?.release ?? []).filter(
     (r) => r.trigger?.kind === 'event',
   );
   const goalRun = releaseRuns[0];
-  if (!goalRun?.detail) return { observed: null, reason: 'run_detail_unavailable' };
-  const toolParts = (goalRun.detail.messages ?? []).flatMap((m) =>
+  if (goalRun && !goalRun.detail) return { observed: null, reason: 'run_detail_unavailable' };
+  const toolParts = (goalRun?.detail?.messages ?? []).flatMap((m) =>
     (m.content ?? []).filter(
       (c) =>
         ['tool_call', 'tool_result'].includes(c.type) &&
@@ -154,9 +155,18 @@ export function grade(observation, check) {
     if (!eventEntry?.decided) return { observed: null, reason: 'route_undecided' };
     const selectedTargets = decisionTargetsForEvent(observation, eventEntry);
     const routedHere = selectedTargets.includes(maybeAlias);
-    const runs = (observation.runsByAlias?.[maybeAlias] ?? []).filter(
+    const batchIds = new Set(
+      [eventEntry.evaluation?.batchId, eventEntry.delivery?.receipt?.batch_id].filter(Boolean),
+    );
+    const allAliasRuns = (observation.runsByAlias?.[maybeAlias] ?? []).filter(
       (r) => r.trigger?.kind === 'event',
     );
+    const runs =
+      batchIds.size > 0 && allAliasRuns.some((r) => Boolean(r.trigger?.sourceId))
+        ? allAliasRuns.filter((r) => batchIds.has(r.trigger?.sourceId))
+        : events.length === 1
+          ? allAliasRuns
+          : [];
     return {
       observed: routedHere,
       duplicates: check.expected && runs.length > 1 ? runs.length - 1 : 0,

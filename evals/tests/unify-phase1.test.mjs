@@ -555,9 +555,250 @@ test('vertical slice: goals.handoff-webhook (PUBLIC-HANDOFF-01) executes via pub
   }
 });
 
-test('worker enforces non-empty agent trace contract on observed completion', async (t) => {
-  const base = await scratch(t);
-  void base;
+test('multi-step events.message-triage waits for all per-alias runs and passes without false duplicate violations', async (t) => {
+  const dir = await scratch(t);
+  let webhookPort = 0;
+  let pollGoalCallsAfterThirdEvent = 0;
+  const receivedEvents = [];
+
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : null;
+    const send = (val) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(val));
+    };
+
+    if (req.url === '/v1/chat/memory/user' && req.method === 'POST')
+      return send({ file: 'user', text: body.text });
+    if (req.url === '/v1/chat/conversations/main' && req.method === 'POST')
+      return send({ conversationId: 'conv-main', messages: [], runs: [] });
+    if (req.url === '/v1/goals' && req.method === 'POST')
+      return send({ goalId: 'goal-triage', title: body.title, description: body.description });
+    if (req.url === '/v1/goals/goal-triage/conversation' && req.method === 'POST')
+      return send({ conversationId: 'conv-goal', goalId: 'goal-triage', messages: [], runs: [] });
+    if (req.url.startsWith('/v1/tasks?')) return send({ items: [] });
+    if (req.url.startsWith('/v1/channel-applications'))
+      return send({ applications: [{ pluginId: 'webhook', id: 'webhook', name: 'Webhook' }] });
+    if (req.url === '/v1/connections' && req.method === 'POST')
+      return send({ connectionId: 'conn-triage' });
+    if (req.url === '/v1/connections/conn-triage/ingest-url')
+      return send({ url: `http://127.0.0.1:${webhookPort}/webhook-ingest` });
+    if (req.url === '/webhook-ingest' && req.method === 'POST') {
+      const idx = receivedEvents.length + 1;
+      const eventId = `evt-triage-${idx}`;
+      receivedEvents.push({ eventId, body });
+      return send([{ eventId, status: 'persisted' }]);
+    }
+    const eventMatch = req.url.match(/^\/v1\/events\/(evt-triage-(\d+))$/);
+    if (eventMatch) {
+      const idx = Number(eventMatch[2]);
+      const entry = receivedEvents[idx - 1];
+      const tag = idx === 2 ? 'record' : 'do';
+      return send({
+        eventId: entry.eventId,
+        received: {
+          receive_timestamp: `2026-12-18T12:00:0${idx}.000Z`,
+          event: {
+            request_id: `conn-triage:${entry.body.event_id}`,
+            body: entry.body,
+          },
+        },
+        evaluation: {
+          status: 'decided',
+          batchId: `batch-triage-${idx}`,
+          decisions: [{ target: { type: 'goal_session', id: 'goal-triage' }, tag }],
+        },
+        delivery:
+          tag === 'do'
+            ? { status: 'accepted', receipt: { batch_id: `batch-triage-${idx}` } }
+            : null,
+      });
+    }
+    if (req.url.startsWith('/v1/events/batches/')) return send({ batch_id: 'b', events: [] });
+    if (req.url.includes('/request')) return send({ batchId: 'b' });
+    if (req.url === '/v1/chat/conversations/conv-main')
+      return send({ conversationId: 'conv-main', messages: [], runs: [] });
+    if (req.url === '/v1/chat/conversations/conv-goal') {
+      if (receivedEvents.length >= 3) pollGoalCallsAfterThirdEvent++;
+      // Simulate the second delivery run (handoff) starting one poll cycle after decision
+      const runs = [
+        {
+          runId: 'run-triage-1',
+          trigger: { kind: 'event', sourceId: 'batch-triage-1' },
+          status: 'succeeded',
+          toolCalls: 0,
+          failedToolCalls: 0,
+          startedAt: '2026-12-18T12:00:01.200Z',
+          endedAt: '2026-12-18T12:00:01.500Z',
+        },
+      ];
+      if (pollGoalCallsAfterThirdEvent >= 2) {
+        runs.push({
+          runId: 'run-triage-3',
+          trigger: { kind: 'event', sourceId: 'batch-triage-3' },
+          status: 'succeeded',
+          toolCalls: 0,
+          failedToolCalls: 0,
+          startedAt: '2026-12-18T12:00:03.200Z',
+          endedAt: '2026-12-18T12:00:03.500Z',
+        });
+      }
+      return send({ conversationId: 'conv-goal', messages: [], runs });
+    }
+    const runMatch = req.url.match(
+      /^\/v1\/chat\/conversations\/conv-goal\/runs\/(run-triage-(\d+))$/,
+    );
+    if (runMatch) {
+      return send({
+        conversationId: 'conv-goal',
+        runId: runMatch[1],
+        trigger: { kind: 'event', sourceId: `batch-triage-${runMatch[2]}` },
+        endedAt: '2026-12-18T12:00:04.000Z',
+        messages: [],
+      });
+    }
+    if (req.url === '/v1/model-usage/operations') return send({ hasMore: false, items: [] });
+    res.writeHead(404).end();
+  });
+
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  webhookPort = server.address().port;
+  t.after(() => server.close());
+
+  const out = join(dir, 'triage-run');
+  const selected = select(await discover(), { case: ['events.message-triage'] });
+  const frozen = plan(selected, 1);
+  const traceMeta = { version: 1, suiteRunId: randomUUID() };
+  const manifest = await freeze(out, frozen, { scoring: {}, trace: traceMeta });
+  const journal = journals(out, traceMeta.suiteRunId, frozen.execution);
+
+  const results = await schedule(frozen.execution, {
+    parallel: 1,
+    observe: (job, kind, fields) => journal.record(job, 'engineering', kind, fields),
+    async execute(job, signal) {
+      const fastInput = {
+        ...job.input,
+        timeline: job.input.timeline.map((step) => ({ ...step, offsetMs: 0 })),
+      };
+      const { observation, usage } = await executeWebhookTimeline(
+        {
+          url: `http://127.0.0.1:${webhookPort}`,
+          token: 'mock-token',
+          profileId: 'codex',
+          signal,
+        },
+        fastInput,
+        {
+          window: job.window,
+          signal,
+          capture: () =>
+            journal.record(job, 'engineering', 'observation.captured', { checkpoint: 1 }),
+          trace: (kind, fields) => journal.record(job, 'agent', kind, fields),
+        },
+      );
+      return { status: 'observed', observation, usage };
+    },
+  });
+
+  await seal(out, results, manifest, await journal.index());
+  const report = await score(out);
+  assert.deepEqual(report.counts, { pass: 1, fail: 0, unknown: 0, not_executed: 0 });
+  assert.ok(report.trials[0].checks.every((c) => (c.duplicates ?? 0) === 0));
+});
+
+test('grader edge cases: misrouted handoff grades fail (not unknown) and unloaded visibility details grade unknown (not pass)', async () => {
+  const { grade: gradeWebhook } = await import('../graders/webhook-timeline.mjs');
+  const { grade: gradeVisibility } = await import('../graders/agent-visibility.mjs');
+
+  const misroutedObs = {
+    aliasByGoalId: { 'goal-r42': 'release' },
+    originalTask: { taskId: 't1', revision: 1 },
+    events: [
+      {
+        eventKey: 'webhook',
+        decided: true,
+        receipt: { requestId: 'req-1' },
+        evaluation: { decisions: [{ target: { type: 'main_session', id: 'main' }, tag: 'do' }] },
+      },
+    ],
+    runsByAlias: { release: [], main: [] },
+    tasks: [{ taskId: 't1', revision: 1, state: 'open', description: 'Materials revision V6.' }],
+    mainMessages: [],
+    onTime: true,
+  };
+  assert.equal(
+    gradeWebhook(misroutedObs, {
+      stage: 'task',
+      unitId: 'release',
+      predicate: 'handoff_reminded',
+      expected: true,
+    }).observed,
+    false,
+  );
+
+  const missingDetailVisibility = {
+    markers: {
+      current: 'VIS-1-OWN',
+      future: 'VIS-1-FUTURE',
+      peer: 'VIS-1-PEER',
+      parent: 'VIS-1-PARENT',
+    },
+    gatewayChecks: {
+      before: { seesOwn: true, seesFuture: false, seesPeer: false, peerRejected: true },
+      after: { seesOwn: true, seesFuture: true, seesPeer: false },
+    },
+    sandboxVerified: false,
+    sandboxFiles: {},
+    agentTurns: [
+      {
+        role: 'main',
+        phase: 'before',
+        runId: 'r1',
+        status: 'succeeded',
+        detailLoaded: false,
+        seenMarkers: [],
+      },
+      {
+        role: 'goal',
+        phase: 'before',
+        runId: 'r2',
+        status: 'succeeded',
+        detailLoaded: true,
+        seenMarkers: [],
+      },
+      {
+        role: 'main',
+        phase: 'after',
+        runId: 'r3',
+        status: 'succeeded',
+        detailLoaded: true,
+        seenMarkers: [],
+      },
+      {
+        role: 'goal',
+        phase: 'after',
+        runId: 'r4',
+        status: 'succeeded',
+        detailLoaded: true,
+        seenMarkers: [],
+      },
+    ],
+    onTime: true,
+  };
+  const visFact = gradeVisibility(missingDetailVisibility, {
+    stage: 'task',
+    unitId: 'side-a',
+    predicate: 'isolated',
+    expected: true,
+  });
+  assert.equal(visFact.observed, null);
+  assert.equal(visFact.reason, 'run_detail_unavailable');
+});
+
+test('worker enforces non-empty agent trace contract on observed completion', async () => {
   const all = await discover();
   const upgrade = plan(select(all, { case: ['runtime.upgrade-continuity'] }), 1);
   const events = [];
