@@ -1,0 +1,5 @@
+{
+  "builder": "codex-agent",
+  "ingestion": true,
+  "userProfile": "I ask the assigned Goal to track each verification."
+}

@@ -1,0 +1,24 @@
+{
+  "id": "events.message-triage",
+  "revision": 1,
+  "tier": "regression",
+  "suites": ["events", "live", "regression"],
+  "tags": ["webhook", "triage", "timeline"],
+  "scope": "e2e",
+  "adapter": "webhook-timeline",
+  "environment": "./environment.json",
+  "dataset": {
+    "id": "events.message-triage",
+    "revision": 1,
+    "inputs": "./inputs.jsonl",
+    "labels": "./labels.jsonl"
+  },
+  "grader": {
+    "ref": "webhook-timeline",
+    "revision": 1
+  },
+  "window": {
+    "deadlineMs": 140000,
+    "observeUntilMs": 150000
+  }
+}

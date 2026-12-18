@@ -1,0 +1,24 @@
+{
+  "id": "runtime.logout-isolation",
+  "revision": 1,
+  "tier": "regression",
+  "suites": ["runtime", "regression"],
+  "tags": ["auth", "cancellation", "usage"],
+  "scope": "e2e",
+  "adapter": "runtime-host",
+  "environment": "./environment.json",
+  "dataset": {
+    "id": "runtime.logout-isolation",
+    "revision": 1,
+    "inputs": "./inputs.jsonl",
+    "labels": "./labels.jsonl"
+  },
+  "grader": {
+    "ref": "runtime-host",
+    "revision": 1
+  },
+  "window": {
+    "deadlineMs": 15000,
+    "observeUntilMs": 20000
+  }
+}

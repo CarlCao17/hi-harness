@@ -44,6 +44,8 @@ const keys = new Set([
   'onTime',
   'latencyMs',
   'goalId',
+  'taskId',
+  'triggerKind',
   'memoryId',
   'revision',
   'rank',

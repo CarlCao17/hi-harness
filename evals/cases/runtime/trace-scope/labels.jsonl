@@ -1,0 +1,1 @@
+{"id":"tool-span-to-turn-lineage","checks":[{"stage":"trace-isolation","unitId":"foreign-account","predicate":"isolated","expected":true},{"stage":"task","unitId":"trace-lineage","predicate":"completed","expected":true}]}

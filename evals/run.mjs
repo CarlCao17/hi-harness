@@ -21,6 +21,7 @@ const { positionals, values } = parseArgs({
   options: {
     case: many,
     suite: many,
+    tier: many,
     tag: many,
     scope: many,
     stage: many,
@@ -59,6 +60,7 @@ if (command === 'trace') {
       bytes(
         selected.map(({ spec, hash, samples, stages }) => ({
           id: spec.id,
+          tier: spec.tier ?? 'regression',
           stages,
           scope: spec.scope,
           suites: spec.suites,

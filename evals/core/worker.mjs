@@ -65,6 +65,7 @@ async function run(job, signal) {
         capture,
         trace,
       });
+      if (emitted === 0) throw Error('Observed execution emitted zero agent trace events');
       result.observation = observation;
       result.usage = usage;
       result.status = 'observed';

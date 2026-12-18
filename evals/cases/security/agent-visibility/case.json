@@ -1,0 +1,24 @@
+{
+  "id": "security.agent-visibility",
+  "revision": 1,
+  "tier": "regression",
+  "suites": ["security", "live", "regression"],
+  "tags": ["sandbox", "isolation", "paired"],
+  "scope": "e2e",
+  "adapter": "agent-visibility",
+  "environment": "./environment.json",
+  "dataset": {
+    "id": "security.agent-visibility",
+    "revision": 1,
+    "inputs": "./inputs.jsonl",
+    "labels": "./labels.jsonl"
+  },
+  "grader": {
+    "ref": "agent-visibility",
+    "revision": 1
+  },
+  "window": {
+    "deadlineMs": 110000,
+    "observeUntilMs": 115000
+  }
+}

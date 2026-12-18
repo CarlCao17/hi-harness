@@ -1,0 +1,28 @@
+{
+  "id": "goals.task-lifecycle",
+  "revision": 1,
+  "tier": "regression",
+  "suites": ["goals", "live", "regression"],
+  "tags": ["tasks", "paired"],
+  "scope": "e2e",
+  "adapter": "goal-task",
+  "environment": "./environment.json",
+  "dataset": {
+    "id": "goals.task-lifecycle",
+    "revision": 1,
+    "inputs": "./inputs.jsonl",
+    "labels": "./labels.jsonl"
+  },
+  "grader": {
+    "ref": "goal-task",
+    "revision": 1,
+    "params": {
+      "item": "R-42",
+      "version": "V7"
+    }
+  },
+  "window": {
+    "deadlineMs": 45000,
+    "observeUntilMs": 60000
+  }
+}

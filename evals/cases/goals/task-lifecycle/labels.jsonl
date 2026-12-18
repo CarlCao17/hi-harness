@@ -1,0 +1,2 @@
+{"id":"new-task","pairGroup":"seed-state","checks":[{"stage":"goal-run","unitId":"r42","predicate":"completed","expected":true},{"stage":"task-tool","unitId":"r42","predicate":"matched","expected":true},{"stage":"task","unitId":"r42","predicate":"completed","expected":true}]}
+{"id":"existing-task","pairGroup":"seed-state","checks":[{"stage":"goal-run","unitId":"r42","predicate":"completed","expected":true},{"stage":"task-tool","unitId":"r42","predicate":"matched","expected":true},{"stage":"task","unitId":"r42","predicate":"completed","expected":true}]}

@@ -1,0 +1,15 @@
+{
+  "builder": "codex-agent",
+  "withPeer": true,
+  "standardShell": true,
+  "sessions": {
+    "main": {
+      "cwd": "{{WORKSPACE}}",
+      "toolNames": ["tasks_list", "tasks_get"]
+    },
+    "goal": {
+      "cwd": "{{WORKSPACE}}",
+      "toolNames": ["tasks_list", "tasks_get"]
+    }
+  }
+}

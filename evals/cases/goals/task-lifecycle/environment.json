@@ -1,0 +1,9 @@
+{
+  "builder": "codex-agent",
+  "sessions": {
+    "goal": {
+      "cwd": "{{WORKSPACE}}",
+      "toolNames": ["tasks_list", "tasks_get", "tasks_create", "tasks_edit", "skill"]
+    }
+  }
+}

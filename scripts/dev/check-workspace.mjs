@@ -281,30 +281,101 @@ for (const { directory, manifest } of workspaces) {
 }
 
 // The root eval CLI composes public packages as dev dependencies. Its dynamic
-// loaders resolve local, hash-checked modules. Check literal imports here.
+// loaders resolve local, hash-checked modules. Check static and dynamic imports
+// across evals/ and verify physical label isolation on inputs.jsonl files.
 const evalRoot = path.join(root, 'evals');
 const { devDependencies } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+const dynamicEvalLoaders = new Set([
+  path.join(evalRoot, 'run.mjs'),
+  path.join(evalRoot, 'core/score.mjs'),
+  path.join(evalRoot, 'core/worker.mjs'),
+]);
 for await (const file of glob(
-  ['run.mjs', '{core,adapters,environments,graders,trajectories}/**/*.mjs'],
-  { cwd: evalRoot, exclude: ['**/node_modules/**'] },
+  [
+    'run.mjs',
+    '{core,adapters,environments,graders,trajectories}/**/*.mjs',
+    'tests/{platform,process,public.integration,trajectories,unify-phase1}.test.mjs',
+  ],
+  {
+    cwd: evalRoot,
+    exclude: ['**/node_modules/**'],
+  },
 )) {
   const full = path.join(evalRoot, file);
-  const { importedFiles } = ts.preProcessFile(await readFile(full, 'utf8'), true, true);
-  for (const { fileName: ref } of importedFiles) {
+  const content = await readFile(full, 'utf8');
+  const ast = ts.createSourceFile(full, content, ts.ScriptTarget.Latest, true);
+  const refs = [];
+  function visitEval(node) {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      refs.push(node.moduleSpecifier.text);
+    }
+    if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+    ) {
+      const arg = node.arguments[0];
+      if (dynamicEvalLoaders.has(full) && arg && !ts.isStringLiteral(arg)) return;
+      assert.ok(
+        arg && ts.isStringLiteral(arg),
+        `${full}: computed module imports in evals/ need explicit boundary review`,
+      );
+      refs.push(arg.text);
+    }
+    ts.forEachChild(node, visitEval);
+  }
+  visitEval(ast);
+  for (const ref of refs) {
     if (ref.startsWith('node:')) continue;
     if (ref.startsWith('.')) {
       assert.ok(
         path.resolve(path.dirname(full), ref).startsWith(evalRoot + path.sep),
-        `${full}: relative import crosses eval boundary`,
+        `${full}: relative import crosses eval boundary (${ref})`,
       );
       continue;
     }
-    const name = ref.split('/').slice(0, 2).join('/');
+    const name = ref.startsWith('@') ? ref.split('/').slice(0, 2).join('/') : ref.split('/')[0];
     const subpath = ref === name ? '.' : '.' + ref.slice(name.length);
     assert.ok(
       devDependencies[name] === 'workspace:*' && byName.get(name)?.manifest.exports?.[subpath],
       `${full}: undeclared or private eval import ${ref}`,
     );
+  }
+}
+const forbiddenEvalInputKeys = new Set(['gold', 'expected', 'checks', 'labels']);
+function verifyNoInputLabelLeak(value, file, location = 'input') {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const [i, item] of value.entries())
+      verifyNoInputLabelLeak(item, file, `${location}[${i}]`);
+    return;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    assert.ok(
+      !forbiddenEvalInputKeys.has(key),
+      `${file}: forbidden label field "${key}" in ${location}`,
+    );
+    verifyNoInputLabelLeak(child, file, `${location}.${key}`);
+  }
+}
+for await (const file of glob(['cases/**/inputs.jsonl', 'datasets/**/inputs.jsonl'], {
+  cwd: evalRoot,
+  exclude: ['**/node_modules/**'],
+})) {
+  const full = path.join(evalRoot, file);
+  const lines = (await readFile(full, 'utf8')).split(/\r?\n/).filter((line) => line.trim());
+  for (const line of lines) {
+    const row = JSON.parse(line);
+    assert.deepEqual(
+      Object.keys(row).sort(),
+      ['id', 'input'],
+      `${full}: inputs.jsonl rows may contain only id and input`,
+    );
+    verifyNoInputLabelLeak(row.input, full);
   }
 }
 

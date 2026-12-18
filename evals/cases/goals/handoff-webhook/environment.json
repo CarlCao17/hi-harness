@@ -1,0 +1,16 @@
+{
+  "builder": "codex-agent",
+  "ingestion": true,
+  "standardShell": true,
+  "userProfile": "I own the review for release R-42.",
+  "sessions": {
+    "main": {
+      "cwd": "{{WORKSPACE}}",
+      "toolNames": ["events_search", "tasks_list", "tasks_get", "request_output"]
+    },
+    "goal": {
+      "cwd": "{{WORKSPACE}}",
+      "toolNames": ["tasks_list", "tasks_get", "tasks_edit", "goals_notify"]
+    }
+  }
+}

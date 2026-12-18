@@ -1,0 +1,24 @@
+{
+  "id": "runtime.trace-scope",
+  "revision": 1,
+  "tier": "regression",
+  "suites": ["runtime", "offline", "regression"],
+  "tags": ["traces", "isolation"],
+  "scope": "e2e",
+  "adapter": "runtime-host",
+  "environment": "./environment.json",
+  "dataset": {
+    "id": "runtime.trace-scope",
+    "revision": 1,
+    "inputs": "./inputs.jsonl",
+    "labels": "./labels.jsonl"
+  },
+  "grader": {
+    "ref": "runtime-host",
+    "revision": 1
+  },
+  "window": {
+    "deadlineMs": 12000,
+    "observeUntilMs": 15000
+  }
+}

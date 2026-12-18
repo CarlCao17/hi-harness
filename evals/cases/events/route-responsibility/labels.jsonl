@@ -1,0 +1,2 @@
+{"id":"owner-a","pairGroup":"responsibility-owner","checks":[{"stage":"event-route","unitId":"a","predicate":"selected","expected":true},{"stage":"event-route","unitId":"b","predicate":"selected","expected":false},{"stage":"task","unitId":"a","predicate":"routed_timely","expected":true}]}
+{"id":"owner-b","pairGroup":"responsibility-owner","checks":[{"stage":"event-route","unitId":"a","predicate":"selected","expected":false},{"stage":"event-route","unitId":"b","predicate":"selected","expected":true},{"stage":"task","unitId":"b","predicate":"routed_timely","expected":true}]}

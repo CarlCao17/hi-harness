@@ -1,0 +1,5 @@
+{
+  "builder": "codex-agent",
+  "ingestion": true,
+  "userProfile": "I own the release checks for payments and reconciliation."
+}

@@ -5,7 +5,21 @@ import { randomUUID } from 'node:crypto';
 import { root, read, confined, moduleRef, digest, bytes } from './files.mjs';
 
 const valid = (id) => typeof id === 'string' && /^[\w-]+(?:\.[\w-]+)*$/.test(id);
+const tiers = ['dev', 'regression', 'capability'];
+const forbiddenInputKeys = new Set(['gold', 'expected', 'checks', 'labels']);
 const revision = (n) => Number.isSafeInteger(n) && n > 0;
+
+function assertNoLabelLeak(value, path = 'input') {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const [i, item] of value.entries()) assertNoLabelLeak(item, `${path}[${i}]`);
+    return;
+  }
+  for (const [key, child] of Object.entries(value)) {
+    assert.ok(!forbiddenInputKeys.has(key), `Forbidden label field "${key}" in ${path}`);
+    assertNoLabelLeak(child, `${path}.${key}`);
+  }
+}
 async function rows(folder, ref) {
   const text = await readFile(await confined(folder, ref), 'utf8');
   const result = new Map();
@@ -20,11 +34,12 @@ async function rows(folder, ref) {
 }
 async function descriptor(folder, base) {
   const spec = await read(await confined(folder, 'case.json'));
-  const { id, suites, tags = [], scope, dataset, grader, window } = spec;
+  const { id, suites, tags = [], tier = 'regression', scope, dataset, grader, window } = spec;
   assert.ok(
     valid(id) && revision(spec.revision) && valid(dataset.id) && revision(dataset.revision),
     'Invalid identity',
   );
+  assert.ok(tiers.includes(tier), 'Invalid case tier');
   assert.ok(
     Array.isArray(suites) &&
       suites.length &&
@@ -59,8 +74,15 @@ async function descriptor(folder, base) {
       'Only id and input belong in execution data',
     );
     const { input } = inputs.get(sampleId);
-    const { checks } = labels.get(sampleId);
+    const labelRow = labels.get(sampleId);
+    assert.ok(
+      Object.keys(labelRow).every((key) => ['id', 'checks', 'pairGroup'].includes(key)),
+      'Unknown label row field',
+    );
+    const { checks, pairGroup } = labelRow;
+    assert.ok(pairGroup === undefined || valid(pairGroup), 'Invalid pairGroup');
     assert.ok(input && typeof input === 'object' && !Array.isArray(input), 'Missing input');
+    assertNoLabelLeak(input);
     assert.ok(Array.isArray(checks) && checks.length, 'Missing labels');
     assert.ok(
       checks.every((check) =>
@@ -84,7 +106,7 @@ async function descriptor(folder, base) {
       );
       keys.add(key);
     }
-    return { sampleId, input, checks };
+    return { sampleId, input, checks, ...(pairGroup && { pairGroup }) };
   });
   const modules = {};
   for (const [group, name] of Object.entries({
@@ -129,6 +151,7 @@ export function select(all, filters) {
   for (const [key, get] of Object.entries({
     case: (c) => [c.spec.id],
     suite: (c) => c.spec.suites,
+    tier: (c) => [c.spec.tier ?? 'regression'],
     scope: (c) => [c.spec.scope],
     tag: (c) => c.spec.tags ?? [],
     stage: (c) => c.stages,
@@ -151,8 +174,8 @@ export function plan(selected, repeat = 1) {
   const execution = [],
     grading = [];
   for (const { spec, environment, samples, modules, hash } of selected) {
-    const { id, revision, scope, dataset, adapter, grader, window } = spec;
-    for (const { sampleId, input, checks } of samples)
+    const { id, revision, tier = 'regression', scope, dataset, adapter, grader, window } = spec;
+    for (const { sampleId, input, checks, pairGroup } of samples)
       for (let round = 1; round <= repeat; round++) {
         const trialId = randomUUID();
         execution.push({
@@ -169,8 +192,10 @@ export function plan(selected, repeat = 1) {
           trialId,
           caseId: id,
           revision,
+          tier,
           scope,
           sampleId,
+          ...(pairGroup && { pairGroup }),
           round,
           datasetId: dataset.id,
           datasetRevision: dataset.revision,
