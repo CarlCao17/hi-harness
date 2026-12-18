@@ -214,11 +214,16 @@ test('recordRun and collectCorrelatedUsage support background event/session Runs
 test('vertical slice: goals.handoff-webhook (PUBLIC-HANDOFF-01) executes via public APIs, detects missing taskId bug, and replays offline', async (t) => {
   const dir = await scratch(t);
 
-  // Build a mock Gateway server simulating both healthy handoff and the PUBLIC-HANDOFF-01 missing-taskId bug.
-  async function runMockHandoffSuite(simulateMissingTaskIdBug) {
+  // Build a mock Gateway server simulating healthy handoff, missing-taskId bug, and transient/persistent run-detail failures.
+  async function runMockHandoffSuite({
+    simulateMissingTaskIdBug = false,
+    failGoalRunDetailReads = 0,
+    runLabel = 'run',
+  } = {}) {
     let currentTask = null;
     let ingestedText = '';
     let webhookPort = 0;
+    let goalDetailReadCount = 0;
 
     const server = createServer(async (req, res) => {
       let raw = '';
@@ -312,6 +317,11 @@ test('vertical slice: goals.handoff-webhook (PUBLIC-HANDOFF-01) executes via pub
         });
       }
       if (req.url === '/v1/chat/conversations/conv-release/runs/run-goal-1') {
+        goalDetailReadCount++;
+        if (goalDetailReadCount <= failGoalRunDetailReads) {
+          res.writeHead(503, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: 'transient_unavailable' }));
+        }
         const content = [
           { type: 'tool_call', name: 'tasks_edit', callId: 'c1', arguments: '{}' },
           {
@@ -446,7 +456,7 @@ test('vertical slice: goals.handoff-webhook (PUBLIC-HANDOFF-01) executes via pub
     webhookPort = server.address().port;
 
     try {
-      const out = join(dir, simulateMissingTaskIdBug ? 'buggy-run' : 'fixed-run');
+      const out = join(dir, runLabel);
       const selected = select(await discover(), { case: ['goals.handoff-webhook'] });
       const frozen = plan(selected, 1);
       const traceMeta = { version: 1, suiteRunId: randomUUID() };
@@ -459,6 +469,7 @@ test('vertical slice: goals.handoff-webhook (PUBLIC-HANDOFF-01) executes via pub
         async execute(job, signal) {
           currentTask = null;
           ingestedText = '';
+          goalDetailReadCount = 0;
           const handle = {
             url: `http://127.0.0.1:${webhookPort}`,
             token: 'mock-token',
@@ -489,7 +500,7 @@ test('vertical slice: goals.handoff-webhook (PUBLIC-HANDOFF-01) executes via pub
     }
   }
 
-  const fixed = await runMockHandoffSuite(false);
+  const fixed = await runMockHandoffSuite({ runLabel: 'fixed-run' });
   assert.deepEqual(fixed.report.counts, { pass: 2, fail: 0, unknown: 0, not_executed: 0 });
   for (const trialTrace of fixed.traces.trials) {
     const kinds = trialTrace.events.filter((e) => e.channel === 'agent').map((e) => e.kind);
@@ -500,10 +511,48 @@ test('vertical slice: goals.handoff-webhook (PUBLIC-HANDOFF-01) executes via pub
     assert.ok(kinds.includes('model.operation'));
   }
 
-  const buggy = await runMockHandoffSuite(true);
+  const buggy = await runMockHandoffSuite({
+    simulateMissingTaskIdBug: true,
+    runLabel: 'buggy-run',
+  });
   const bySample = new Map(buggy.report.trials.map((tr) => [tr.sampleId, tr.verdict]));
   assert.equal(bySample.get('complete'), 'pass');
   assert.equal(bySample.get('missing'), 'fail');
+
+  // Transient first run-detail failure must be retried and succeed instead of caching null.
+  const transientRecovery = await runMockHandoffSuite({
+    failGoalRunDetailReads: 1,
+    runLabel: 'transient-retry-run',
+  });
+  assert.deepEqual(transientRecovery.report.counts, {
+    pass: 2,
+    fail: 0,
+    unknown: 0,
+    not_executed: 0,
+  });
+  for (const trialTrace of transientRecovery.traces.trials) {
+    const kinds = trialTrace.events.filter((e) => e.channel === 'agent').map((e) => e.kind);
+    assert.ok(kinds.includes('run.unavailable'));
+    assert.ok(kinds.includes('run.detail'));
+  }
+
+  // Persistently unavailable run-detail must stay unknown (never a false fail), while event-route survives.
+  const unavailableDetail = await runMockHandoffSuite({
+    failGoalRunDetailReads: 10,
+    runLabel: 'unavailable-detail-run',
+  });
+  assert.deepEqual(unavailableDetail.report.counts, {
+    pass: 0,
+    fail: 0,
+    unknown: 2,
+    not_executed: 0,
+  });
+  for (const tr of unavailableDetail.report.trials) {
+    assert.equal(tr.reason, 'run_detail_unavailable');
+    assert.equal(tr.checks.find((c) => c.stage === 'event-route').observed, true);
+    assert.equal(tr.checks.find((c) => c.stage === 'notification').observed, null);
+    assert.equal(tr.checks.find((c) => c.stage === 'task').observed, null);
+  }
 });
 
 test('worker enforces non-empty agent trace contract on observed completion', async (t) => {

@@ -54,7 +54,8 @@ function gradeHandoffCheck(observation, check) {
     (r) => r.trigger?.kind === 'event',
   );
   const goalRun = releaseRuns[0];
-  const toolParts = (goalRun?.detail?.messages ?? []).flatMap((m) =>
+  if (!goalRun?.detail) return { observed: null, reason: 'run_detail_unavailable' };
+  const toolParts = (goalRun.detail.messages ?? []).flatMap((m) =>
     (m.content ?? []).filter(
       (c) =>
         ['tool_call', 'tool_result'].includes(c.type) &&

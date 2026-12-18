@@ -121,6 +121,8 @@ export async function execute(handle, input, { window, signal, capture, trace })
 
   const webhook = await openPublicWebhook(chat, trace);
   const events = [];
+  const maxDetailAttempts = input.maxDetailAttempts ?? 3;
+  const detailTimeoutMs = input.detailTimeoutMs ?? 4000;
   const recordedRuns = new Map();
   const observedRunStates = new Map();
   let anchorMs = null;
@@ -226,16 +228,37 @@ export async function execute(handle, input, { window, signal, capture, trace })
             sourceTime: run.endedAt ?? run.startedAt,
           });
         }
-        // Incrementally read back every completed Run right away so later timeouts never lose earlier Run details.
-        if (run.endedAt && !recordedRuns.has(run.runId)) {
-          const detail = await recordRun(
-            handle,
-            { conversationId, triggerKind: 'any' },
-            run,
-            trace,
-            { timeoutMs: 4000 },
-          );
-          recordedRuns.set(run.runId, { alias, conversationId, summary: run, detail });
+        // Incrementally read back every completed Run right away, retrying transient read
+        // failures within a bounded budget instead of caching null permanently.
+        if (run.endedAt) {
+          const existing = recordedRuns.get(run.runId);
+          const needsDetail = !existing || existing.detailState === 'pending';
+          if (needsDetail) {
+            const attempts = (existing?.attempts ?? 0) + 1;
+            const detail = await recordRun(
+              handle,
+              { conversationId, triggerKind: 'any' },
+              run,
+              trace,
+              { timeoutMs: detailTimeoutMs },
+            );
+            const detailState = detail
+              ? 'loaded'
+              : attempts < maxDetailAttempts
+                ? 'pending'
+                : 'unavailable';
+            recordedRuns.set(run.runId, {
+              alias,
+              conversationId,
+              summary: run,
+              detail,
+              attempts,
+              detailState,
+              endedObservedAt: existing?.endedObservedAt ?? performance.now(),
+            });
+          } else {
+            existing.summary = run;
+          }
         }
       }
     }
@@ -263,20 +286,25 @@ export async function execute(handle, input, { window, signal, capture, trace })
         (latestSnapshots[alias]?.runs ?? []).some((r) => r.trigger?.kind === 'event' && r.endedAt),
       );
 
-    if (allDeliveredRunsObserved && activeRuns.length === 0) {
+    const anyPendingDetails = [...recordedRuns.values()].some((r) => r.detailState === 'pending');
+
+    if (allDeliveredRunsObserved && activeRuns.length === 0 && !anyPendingDetails) {
       if (!input.observeHandoff) break;
-      // In handoff mode, allow brief propagation or full quiet window if silent.
+      // In handoff mode, wait for bounded detail resolution; never treat unavailable detail as silence.
       const releaseRuns = (latestSnapshots.release?.runs ?? []).filter(
         (r) => r.trigger?.kind === 'event' && r.endedAt,
       );
       const goalRun = releaseRuns[0];
-      const goalDetail = goalRun ? recordedRuns.get(goalRun.runId)?.detail : null;
+      const goalRecord = goalRun ? recordedRuns.get(goalRun.runId) : null;
+      if (goalRecord?.detailState === 'unavailable') break;
+      const goalDetail = goalRecord?.detail ?? null;
       const calledNotify = (goalDetail?.messages ?? []).some((m) =>
         m.content.some((c) => c.type === 'tool_call' && c.name === 'goals_notify'),
       );
       if (!calledNotify) {
         const quietSettleMs = Math.min(window.observeUntilMs, input.quietSettleMs ?? 1500);
-        if (performance.now() - startedAt >= quietSettleMs) break;
+        const settledSince = goalRecord?.endedObservedAt ?? startedAt;
+        if (performance.now() - settledSince >= quietSettleMs) break;
       } else {
         const mainSessionDone = (latestSnapshots.main?.runs ?? []).some(
           (r) =>
@@ -297,13 +325,16 @@ export async function execute(handle, input, { window, signal, capture, trace })
   const anyPendingRuns = Object.values(latestSnapshots).some((snap) =>
     (snap.runs ?? []).some((r) => !terminalRun.has(r.status) && !r.endedAt),
   );
+  const missingDetails = [...recordedRuns.values()].some((r) => r.detailState !== 'loaded');
+  const detailsRequired = Boolean(input.observeHandoff);
+  const inconclusiveDetail = detailsRequired && missingDetails;
 
   trace('tasks.read', {
     stage: 'task',
     count: tasks.length,
     latencyMs,
     onTime: latencyMs <= window.deadlineMs,
-    complete: !anyPendingRuns,
+    complete: !anyPendingRuns && !inconclusiveDetail,
   });
 
   const mainMessages = (latestSnapshots.main?.messages ?? []).map((m) => ({
@@ -320,11 +351,12 @@ export async function execute(handle, input, { window, signal, capture, trace })
       (latestSnapshots[alias]?.runs ?? []).map((r) => ({
         ...r,
         detail: recordedRuns.get(r.runId)?.detail ?? null,
+        detailState: recordedRuns.get(r.runId)?.detailState ?? 'pending',
       })),
     ]),
   );
 
-  const complete = allDecided && !anyPendingRuns;
+  const complete = allDecided && !anyPendingRuns && !inconclusiveDetail;
   const observation = {
     conversations,
     aliasByGoalId,
@@ -345,6 +377,7 @@ export async function execute(handle, input, { window, signal, capture, trace })
     latencyMs,
     onTime: latencyMs <= window.deadlineMs,
     complete,
+    ...(inconclusiveDetail && { reason: 'run_detail_unavailable' }),
     completeByStage: {
       'event-route': allDecided,
       task: complete,
